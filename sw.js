@@ -3,9 +3,10 @@
 /* 只快取 App 本身的檔案，讓弱網路或離線時仍能開啟。
    翻譯請求是跨網域，一律不攔截，對話內容不會進入快取。 */
 const CACHE_PREFIX = "duihua-fanyi-";
-const CACHE = CACHE_PREFIX + "v1";
+const CACHE = CACHE_PREFIX + "v2";
 const SHELL = [
   "./",
+  "hints.js",
   "manifest.webmanifest",
   "icons/icon-192.png",
   "icons/icon-512.png",
