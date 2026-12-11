@@ -1,0 +1,1303 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#161c24" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-title" content="對話翻譯" />
+    <script>
+      /* iOS 的獨立 App 模式不能用 SpeechRecognition（WebKit bug 225298），在 Safari 分頁則可以。
+         iOS 不載入 manifest，iOS 18 以前加到主畫面就會用 Safari 開啟；
+         iOS 26 起由使用者關閉「打開為網頁 App」決定。navigator.standalone 只有 iOS / iPadOS 提供。 */
+      if (!("standalone" in navigator && navigator.maxTouchPoints > 0)){
+        var manifestLink = document.createElement("link");
+        manifestLink.rel = "manifest"; manifestLink.href = "manifest.webmanifest";
+        document.head.appendChild(manifestLink);
+      }
+    </script>
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <title>雙向對話翻譯機</title>
+    <style>
+      :root{
+        --bg:#edf0f3;
+        --surface:#ffffff;
+        --surface-2:#f4f6f8;
+        --ink:#18222c;
+        --muted:#5d6d7c;
+        --line:#d7dee5;
+        --a:#0b6e63;
+        --a-strong:#075e54;
+        --a-tint:#e2f2ee;
+        --b:#b3540a;
+        --b-strong:#93430a;
+        --b-tint:#fbeedd;
+        --on-accent:#ffffff;
+        --danger:#b3261e;
+        --shadow:0 8px 28px rgba(20,35,50,.10);
+        --radius:18px;
+      }
+      @media (prefers-color-scheme: dark){
+        :root{
+          --bg:#0d1117;
+          --surface:#161c24;
+          --surface-2:#1d2530;
+          --ink:#e9eef4;
+          --muted:#97a6b5;
+          --line:#2b3644;
+          --a:#2fbf9f;
+          --a-strong:#5fd8bd;
+          --a-tint:#12312b;
+          --b:#f0a34a;
+          --b-strong:#f7bc72;
+          --b-tint:#33240f;
+          --on-accent:#0d1117;
+          --danger:#ff8a80;
+          --shadow:0 8px 28px rgba(0,0,0,.45);
+        }
+      }
+      *{ box-sizing:border-box; }
+      html,body{ height:100%; }
+      body{
+        margin:0;
+        background:var(--bg);
+        color:var(--ink);
+        font-family:"Noto Sans TC","Noto Sans",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+        -webkit-font-smoothing:antialiased;
+      }
+      button, select, textarea{ font:inherit; color:inherit; }
+      button{ cursor:pointer; }
+      button:disabled{ opacity:.55; cursor:default; }
+
+      .app{ display:flex; flex-direction:column; height:100dvh; max-width:860px; margin:0 auto; }
+
+      /* ---------- language bar ---------- */
+      .langbar{
+        display:flex; align-items:stretch; gap:8px;
+        padding:calc(12px + env(safe-area-inset-top, 0px)) 12px 10px;
+        background:var(--surface);
+        border-bottom:1px solid var(--line);
+      }
+      .langside{ flex:1; display:flex; align-items:center; gap:8px; min-width:0;
+        background:var(--surface-2); border:1.5px solid var(--line); border-radius:14px; padding:6px 8px; }
+      .langside.a{ border-color:var(--a); }
+      .langside.b{ border-color:var(--b); flex-direction:row-reverse; }
+      .avatar{
+        flex:none; width:34px; height:34px; border-radius:50%;
+        display:flex; align-items:center; justify-content:center;
+        font-weight:900; font-size:1rem; color:var(--on-accent);
+      }
+      .avatar.a{ background:var(--a); }
+      .avatar.b{ background:var(--b); }
+      .langside select{
+        flex:1; min-width:0; border:0; background:transparent; font-weight:700; font-size:1rem;
+        min-height:40px; padding:4px 2px; outline:none;
+      }
+      .langside.b select{ text-align:right; }
+      .swapbtn{
+        flex:none; align-self:center; width:44px; height:44px; border-radius:50%;
+        border:1.5px solid var(--line); background:var(--surface);
+        display:flex; align-items:center; justify-content:center;
+      }
+      .swapbtn:active{ transform:scale(.94); }
+      .swapbtn svg{ width:22px; height:22px; stroke:var(--muted); }
+
+      /* ---------- turn / utility row ---------- */
+      .turnrow{
+        display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+        padding:10px 12px;
+      }
+      .turnlabel{ font-size:.85rem; color:var(--muted); font-weight:500; }
+      .turnchip{
+        display:inline-flex; align-items:center; gap:7px;
+        min-height:40px; padding:6px 14px; border-radius:999px;
+        border:1.5px solid var(--line); background:var(--surface);
+        font-weight:700; font-size:.95rem;
+      }
+      .turnchip .dot{ width:10px; height:10px; border-radius:50%; }
+      .turnchip.a .dot{ background:var(--a); }
+      .turnchip.b .dot{ background:var(--b); }
+      .turnchip.active.a{ border-color:var(--a); background:var(--a-tint); color:var(--a-strong); }
+      .turnchip.active.b{ border-color:var(--b); background:var(--b-tint); color:var(--b-strong); }
+      .turnrow .spacer{ flex:1; }
+      .utilbtn{
+        display:inline-flex; align-items:center; gap:6px;
+        min-height:40px; padding:6px 12px; border-radius:999px;
+        border:1.5px solid var(--line); background:var(--surface);
+        font-size:.88rem; font-weight:600; color:var(--muted);
+      }
+      .utilbtn.on{ color:var(--a-strong); border-color:var(--a); background:var(--a-tint); }
+      .utilbtn svg{ width:18px; height:18px; stroke:currentColor; }
+
+      /* ---------- conversation log ---------- */
+      .log{ flex:1; overflow-y:auto; padding:6px 12px 16px; scroll-behavior:smooth; }
+      .empty{
+        margin:26px auto; max-width:520px; background:var(--surface);
+        border:1px solid var(--line); border-radius:var(--radius);
+        padding:22px 22px 14px; box-shadow:var(--shadow);
+      }
+      .empty h2{ margin:0 0 6px; font-size:1.15rem; }
+      .empty p{ margin:0 0 14px; color:var(--muted); line-height:1.6; font-size:.95rem; }
+      .empty ol{ margin:0; padding-left:1.3em; line-height:1.9; font-size:.98rem; }
+      .empty .note{ margin-top:14px; font-size:.85rem; color:var(--muted); border-top:1px dashed var(--line); padding-top:10px; }
+
+      .installcard{ margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
+      .empty .installcard p{ margin:0; }
+      .installcard .btn{ width:100%; background:var(--a); color:var(--on-accent); }
+
+      .msg{ display:flex; gap:9px; margin:14px 0; max-width:100%; }
+      .msg.b{ flex-direction:row-reverse; }
+      .msg .avatar{ margin-top:4px; width:32px; height:32px; font-size:.92rem; }
+      .bubble{
+        max-width:calc(100% - 46px); background:var(--surface);
+        border:1px solid var(--line); border-radius:16px;
+        padding:12px 14px 10px; box-shadow:0 2px 10px rgba(20,35,50,.05);
+      }
+      .msg.a .bubble{ border-top-left-radius:4px; }
+      .msg.b .bubble{ border-top-right-radius:4px; }
+      .msghead{ display:flex; align-items:center; gap:8px; font-size:.78rem; color:var(--muted); margin-bottom:6px; flex-wrap:wrap; }
+      .msghead .who{ font-weight:800; }
+      .msg.a .who{ color:var(--a-strong); }
+      .msg.b .who{ color:var(--b-strong); }
+      .orig{ font-size:.98rem; line-height:1.55; color:var(--ink); overflow-wrap:anywhere; }
+      .origlab{ font-size:.72rem; color:var(--muted); letter-spacing:.02em; margin-bottom:2px; }
+      .trans{ font-size:1.32rem; font-weight:700; line-height:1.5; margin-top:9px; padding-top:9px; border-top:1px dashed var(--line); overflow-wrap:anywhere; }
+      .translab{ font-size:.72rem; color:var(--muted); margin-bottom:2px; }
+      .msgactions{ display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+      .mini-btn{
+        display:inline-flex; align-items:center; gap:6px;
+        min-height:38px; padding:5px 12px; border-radius:999px;
+        border:1.5px solid var(--line); background:var(--surface-2);
+        font-size:.86rem; font-weight:600;
+      }
+      .mini-btn svg{ width:17px; height:17px; stroke:currentColor; }
+      .mini-btn:active{ transform:scale(.96); }
+
+      /* ---------- composer / confirm ---------- */
+      .composer{
+        background:var(--surface); border-top:1px solid var(--line);
+        padding:12px 12px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 12px));
+        box-shadow:0 -6px 24px rgba(20,35,50,.06);
+      }
+      .composer.a{ box-shadow:inset 0 4px 0 var(--a), 0 -6px 24px rgba(20,35,50,.06); }
+      .composer.b{ box-shadow:inset 0 4px 0 var(--b), 0 -6px 24px rgba(20,35,50,.06); }
+      .comp-head{ display:flex; align-items:center; gap:8px; margin-bottom:9px; }
+      .comp-head .who{ font-weight:900; font-size:1rem; }
+      .composer.a .comp-head .who{ color:var(--a-strong); }
+      .composer.b .comp-head .who{ color:var(--b-strong); }
+      .comp-head .route{ color:var(--muted); font-size:.88rem; font-weight:500; }
+      .notice{
+        display:none; margin-bottom:10px; padding:9px 12px; border-radius:10px;
+        background:var(--b-tint); color:var(--b-strong); font-size:.88rem; line-height:1.5;
+      }
+      .notice.err{ background:#fdecea; color:var(--danger); }
+      @media (prefers-color-scheme: dark){ .notice.err{ background:#3a1714; } }
+      .notice.show{ display:block; }
+      .inputrow{ display:flex; gap:9px; align-items:flex-end; }
+      textarea{
+        flex:1; width:100%; resize:none; border:1.5px solid var(--line); border-radius:14px;
+        background:var(--surface-2); padding:11px 13px; font-size:1.08rem; line-height:1.55;
+        min-height:56px; max-height:150px; outline:none;
+      }
+      textarea:focus{ border-color:var(--a); }
+      .composer.b textarea:focus{ border-color:var(--b); }
+      .micbtn{
+        flex:none; width:56px; height:56px; border-radius:50%;
+        border:1.5px solid var(--line); background:var(--surface);
+        display:flex; align-items:center; justify-content:center;
+      }
+      .micbtn svg{ width:26px; height:26px; stroke:var(--ink); }
+      .micbtn.rec{ background:#d92d20; border-color:#d92d20; animation:pulse 1.1s ease-in-out infinite; }
+      .micbtn.rec svg{ stroke:#fff; }
+      .micbtn:disabled{ opacity:.4; }
+      @keyframes pulse{ 0%,100%{ box-shadow:0 0 0 0 rgba(217,45,32,.45);} 50%{ box-shadow:0 0 0 10px rgba(217,45,32,0);} }
+      @media (prefers-reduced-motion: reduce){ .micbtn.rec{ animation:none; } }
+      .actionrow{ display:flex; gap:9px; margin-top:11px; }
+      .btn{
+        flex:1; min-height:52px; border-radius:14px; border:0;
+        font-size:1.05rem; font-weight:800; padding:10px 14px;
+        display:inline-flex; align-items:center; justify-content:center; gap:8px;
+      }
+      .btn svg{ width:20px; height:20px; stroke:currentColor; }
+      .btn.primary.a{ background:var(--a); color:var(--on-accent); }
+      .btn.primary.b{ background:var(--b); color:var(--on-accent); }
+      .btn.ghost{ background:var(--surface-2); border:1.5px solid var(--line); color:var(--ink); flex:0 1 auto; padding:10px 18px; }
+      .btn:active{ transform:scale(.98); }
+
+      .confirmhint{ font-size:.92rem; color:var(--muted); line-height:1.6; margin:0 0 10px; }
+      .clarify{ margin-top:12px; }
+      .clarify .ct{ font-size:.88rem; font-weight:700; color:var(--muted); margin-bottom:7px; }
+      .chips{ display:flex; flex-wrap:wrap; gap:8px; }
+      .chip{
+        min-height:40px; padding:6px 13px; border-radius:999px;
+        border:1.5px dashed var(--line); background:var(--surface);
+        font-size:.92rem; font-weight:600;
+      }
+      .chip:active{ transform:scale(.96); }
+
+      .review{ max-height:32dvh; overflow-y:auto; border:1.5px solid var(--line); border-radius:14px; background:var(--surface-2); padding:11px 13px; }
+      .review .back{ margin-top:9px; padding-top:9px; border-top:1px dashed var(--line); }
+      .review .txt{ font-size:1.08rem; line-height:1.55; overflow-wrap:anywhere; }
+      .review .back .txt{ font-weight:700; }
+
+      /* ---------- fullscreen show overlay ---------- */
+      .overlay{
+        position:fixed; inset:0; z-index:50; display:none;
+        background:#10151c; color:#f2f6fa;
+        padding:max(env(safe-area-inset-top,0px),20px) 22px max(env(safe-area-inset-bottom,0px), var(--bottom-padding,12px));
+      }
+      .overlay.show{ display:flex; flex-direction:column; }
+      .overlay .inner{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:18px; transition:transform .25s ease; }
+      .overlay .inner.flip{ transform:rotate(180deg); }
+      .overlay .big{ font-size:clamp(1.7rem, 6.2vw, 3rem); font-weight:800; line-height:1.45; overflow-wrap:anywhere; max-width:900px; }
+      .overlay .small{ font-size:1.02rem; color:#9fb0c0; line-height:1.6; overflow-wrap:anywhere; max-width:760px; }
+      .overlay .bar{ display:flex; gap:10px; justify-content:center; flex-wrap:wrap; padding-top:14px; }
+      .overlay .bar button{
+        min-height:50px; padding:8px 20px; border-radius:999px; font-weight:700; font-size:1rem;
+        border:1.5px solid #3a4756; background:#1b232e; color:#f2f6fa;
+        display:inline-flex; align-items:center; gap:8px;
+      }
+      .overlay .bar svg{ width:20px; height:20px; stroke:currentColor; }
+
+      .hidden{ display:none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- language bar -->
+      <div class="langbar">
+        <div class="langside a">
+          <div class="avatar a">A</div>
+          <select id="langA" aria-label="A 的語言"></select>
+        </div>
+        <button class="swapbtn" id="swapBtn" data-i18n-label="swap" aria-label="交換兩邊語言">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
+        </button>
+        <div class="langside b">
+          <div class="avatar b">B</div>
+          <select id="langB" aria-label="B 的語言"></select>
+        </div>
+      </div>
+
+      <!-- turn row -->
+      <div class="turnrow">
+        <span class="turnlabel" data-i18n="turn">輪到：</span>
+        <button class="turnchip a" id="turnA"><span class="dot"></span><span>A <span data-i18n="speaks">說話</span></span></button>
+        <button class="turnchip b" id="turnB"><span class="dot"></span><span>B <span data-i18n="speaks">說話</span></span></button>
+        <span class="spacer"></span>
+        <button class="utilbtn on" id="autoSpeakBtn" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>
+          <span data-i18n="autoSpeak">自動朗讀</span>
+        </button>
+        <button class="utilbtn" id="clearBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          <span data-i18n="clear">清除對話</span>
+        </button>
+      </div>
+
+      <!-- conversation log -->
+      <main class="log" id="log">
+        <div class="empty" id="emptyState">
+          <h2>兩個人，一台翻譯機</h2>
+          <p>A 和 B 各選自己的語言，輪流說話。每一句在翻給對方之前，會先讓說話的人確認原文，翻譯後再把譯文翻回原本的語言核對，意思對了才送出。</p>
+          <ol>
+            <li>在上方選好 A 和 B 的語言</li>
+            <li>輪到的人打字，或按麥克風直接說</li>
+            <li>檢查「你想說的意思」，可以改字、也可以用說的補充</li>
+            <li>按確認開始翻譯，看看「翻回來的意思」對不對</li>
+            <li>意思對了再送出，對方才會看到</li>
+          </ol>
+          <p class="note">語音輸入需要瀏覽器支援（建議用 Chrome），第一次使用會詢問麥克風權限。翻譯使用免費的線上翻譯服務，需要網路連線。</p>
+          <div class="installcard hidden" id="installCard">
+            <button class="btn hidden" id="installBtn" type="button">安裝到手機桌面</button>
+            <p class="hidden" id="iosInstallHint">加到 iPhone 桌面：用 Safari 開啟這一頁，按「分享」→「加入主畫面」。如果看到「打開為網頁 App」，請先關掉再按「加入」，麥克風按鈕才能用。</p>
+          </div>
+        </div>
+      </main>
+
+      <!-- composer -->
+      <section class="composer a" id="composer">
+        <!-- compose phase -->
+        <div id="composePane">
+          <div class="comp-head">
+            <span class="who" id="composeWho">A 說話</span>
+            <span class="route" id="composeRoute"></span>
+          </div>
+          <div class="notice" id="composeNotice"></div>
+          <div class="inputrow">
+            <textarea id="composeInput" rows="2"></textarea>
+            <button class="micbtn" id="composeMic" data-i18n-label="mic" aria-label="語音輸入">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+            </button>
+          </div>
+          <div class="actionrow">
+            <button class="btn primary a" id="nextBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              <span id="nextBtnLabel">下一步：確認意思</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- confirm phase -->
+        <div id="confirmPane" class="hidden">
+          <div class="comp-head">
+            <span class="who" id="confirmTitle">這是你想說的意思嗎？</span>
+          </div>
+          <p class="confirmhint" id="confirmHint"></p>
+          <div class="notice" id="confirmNotice"></div>
+          <div class="inputrow">
+            <textarea id="confirmInput" rows="3"></textarea>
+            <button class="micbtn" id="confirmMic" data-i18n-label="mic" aria-label="語音輸入">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+            </button>
+          </div>
+          <div class="clarify">
+            <div class="ct" id="clarifyTitle"></div>
+            <div class="chips" id="clarifyChips"></div>
+          </div>
+          <div class="actionrow">
+            <button class="btn ghost" id="backBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+              <span id="backBtnLabel">回去修改</span>
+            </button>
+            <button class="btn primary a" id="confirmBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+              <span id="confirmBtnLabel">正確，開始翻譯</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- review phase：送出前用回譯核對譯文 -->
+        <div id="reviewPane" class="hidden">
+          <div class="comp-head">
+            <span class="who" data-i18n="reviewTitle">翻回來的意思對嗎？</span>
+          </div>
+          <p class="confirmhint" data-i18n="reviewHint"></p>
+          <div class="review">
+            <div class="translab"><span data-i18n="translation">譯文</span> · <span id="reviewToLang"></span></div>
+            <div class="txt" id="reviewTrans"></div>
+            <div class="back" aria-live="polite">
+              <div class="translab" data-i18n="backLabel">翻回來的意思</div>
+              <div class="txt" id="reviewBack"></div>
+            </div>
+          </div>
+          <div class="actionrow">
+            <button class="btn ghost" id="reviewEditBtn"><span data-i18n="back">回去修改</span></button>
+            <button class="btn primary a" id="sendBtn"><span data-i18n="send">意思對，送出</span></button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- fullscreen show-to-partner overlay -->
+    <div class="overlay" id="overlay" role="dialog" aria-modal="true">
+      <div class="inner" id="overlayInner">
+        <div class="big" id="overlayBig"></div>
+        <div class="small" id="overlaySmall"></div>
+      </div>
+      <div class="bar">
+        <button id="overlaySpeak">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>
+          <span data-i18n="readAloud">朗讀</span>
+        </button>
+        <button id="overlayFlip">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          <span data-i18n="flip">轉向對面</span>
+        </button>
+        <button id="overlayClose">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          <span data-i18n="close">關閉</span>
+        </button>
+      </div>
+    </div>
+
+    <script>
+      "use strict";
+
+      /* ================= languages & strings ================= */
+      var LANGS = [
+        { code: "zh-TW", name: "繁體中文", sr: "zh-TW" },
+        { code: "en",    name: "English", sr: "en-US" },
+        { code: "ko",    name: "한국어", sr: "ko-KR" },
+        { code: "ja",    name: "日本語", sr: "ja-JP" },
+        { code: "id",    name: "Bahasa Indonesia", sr: "id-ID" },
+        { code: "vi",    name: "Tiếng Việt", sr: "vi-VN" },
+        { code: "th",    name: "ไทย", sr: "th-TH" },
+        { code: "fr",    name: "Français", sr: "fr-FR" },
+        { code: "es",    name: "Español", sr: "es-ES" }
+      ];
+      function langOf(code){ for (var i=0;i<LANGS.length;i++) if (LANGS[i].code===code) return LANGS[i]; return LANGS[0]; }
+
+      /* UI strings shown to the current speaker, in the speaker's own language */
+      var STR = {
+        "zh-TW": {
+          placeholder: "輸入你想說的話，或按右邊的麥克風直接說…",
+          next: "下一步：確認意思",
+          confirmTitle: "這是你想說的意思嗎？",
+          confirmHint: "這是剛剛聽到／輸入的內容。如果不對，可以直接改字，或按麥克風用說的補充，改到完全正確再翻譯給對方。",
+          clarifyTitle: "怕意思不清楚？補一句說明：",
+          back: "回去修改",
+          confirm: "正確，開始翻譯",
+          listening: "聆聽中…再點一下停止",
+          translating: "翻譯中…",
+          turn: "輪到：",
+          speaks: "說話",
+          autoSpeak: "自動朗讀",
+          clear: "清除對話",
+          swap: "交換兩邊語言",
+          mic: "語音輸入",
+          readAloud: "朗讀",
+          enlarge: "放大給對方看",
+          flip: "轉向對面",
+          close: "關閉",
+          original: "原文",
+          translation: "譯文",
+          reviewTitle: "翻回來的意思對嗎？",
+          reviewHint: "下面是把譯文再翻回你的語言的結果。如果意思跑掉了，請回去換個說法。",
+          backLabel: "翻回來的意思",
+          backLoading: "核對中…",
+          backFailed: "這次無法翻回來核對。你可以直接送出，或回去換個說法再試。",
+          send: "意思對，送出",
+          errMicDenied: "麥克風權限被拒絕，沒辦法用說的。請改用打字，或在瀏覽器設定裡允許這個頁面使用麥克風。",
+          errSpeechService: "這裡不能使用這個麥克風按鈕。請點輸入框，用手機鍵盤上的麥克風說，或改用打字。",
+          errNoSpeech: "沒有聽到聲音，請靠近一點再說一次，或改用打字。",
+          errSpeechNetwork: "語音辨識連不上網路，請檢查網路，或改用打字。",
+          errNoMic: "找不到可用的麥克風，請檢查裝置，或改用打字。",
+          errSpeech: "語音辨識發生問題，請再試一次，或改用打字。",
+          errNoSR: "這個瀏覽器不支援語音輸入，請改用打字（建議用 Chrome 開啟可以用說的）。",
+          errEmpty: "請先打字或按麥克風說一句話。",
+          errTranslate: "翻譯失敗，可能是網路不通或翻譯服務忙碌。你的內容還在，請稍後再按一次。",
+          chips: ["我指的是時間", "我指的是地點", "我問的是價格", "我是想請你幫忙"]
+        },
+        "en": {
+          placeholder: "Type what you want to say, or tap the microphone and speak…",
+          next: "Next: check the meaning",
+          confirmTitle: "Is this what you mean?",
+          confirmHint: "This is what was heard / typed. If it is not right, edit the text, or tap the microphone and add more by voice. Translate only when it says exactly what you mean.",
+          clarifyTitle: "Worried it is not clear? Add a note:",
+          back: "Go back & edit",
+          confirm: "Correct — translate it",
+          listening: "Listening… tap again to stop",
+          translating: "Translating…",
+          turn: "Turn:",
+          speaks: "speaks",
+          autoSpeak: "Read aloud",
+          clear: "Clear",
+          swap: "Swap languages",
+          mic: "Voice input",
+          readAloud: "Read aloud",
+          enlarge: "Show full screen",
+          flip: "Flip to face them",
+          close: "Close",
+          original: "Original",
+          translation: "Translation",
+          reviewTitle: "Does it still mean the same?",
+          reviewHint: "This is the translation turned back into your language. If the meaning has changed, go back and say it another way.",
+          backLabel: "Translated back",
+          backLoading: "Checking…",
+          backFailed: "Could not translate it back this time. You can send it anyway, or go back and reword it.",
+          send: "Yes — send it",
+          errMicDenied: "Microphone access was denied. Please type instead, or allow the microphone for this page in your browser settings.",
+          errSpeechService: "This microphone button does not work here. Tap the text box and use the microphone on your keyboard, or type instead.",
+          errNoSpeech: "No sound was heard. Move closer and try again, or type instead.",
+          errSpeechNetwork: "Speech recognition cannot reach the network. Check your connection, or type instead.",
+          errNoMic: "No microphone was found. Check your device, or type instead.",
+          errSpeech: "Speech recognition had a problem. Try again, or type instead.",
+          errNoSR: "This browser does not support voice input. Please type instead (Chrome supports voice).",
+          errEmpty: "Type or say something first.",
+          errTranslate: "Translation failed. The network may be down or the service busy. Your text is still here; please try again shortly.",
+          chips: ["I mean the time", "I mean the place", "I am asking about the price", "I am asking for help"]
+        },
+        "ko": {
+          placeholder: "하고 싶은 말을 입력하거나 오른쪽 마이크를 눌러 말하세요…",
+          next: "다음: 뜻 확인하기",
+          confirmTitle: "이 뜻이 맞나요?",
+          confirmHint: "방금 듣거나 입력한 내용입니다. 틀리면 직접 고치거나 마이크를 눌러 말로 보충하세요. 정확해지면 번역하세요.",
+          clarifyTitle: "뜻이 분명하지 않을까 걱정되면 한마디 덧붙이세요:",
+          back: "돌아가서 수정",
+          confirm: "맞아요 — 번역해 주세요",
+          listening: "듣는 중… 멈추려면 다시 누르세요",
+          translating: "번역 중…",
+          turn: "차례:",
+          speaks: "말하기",
+          autoSpeak: "자동 읽기",
+          clear: "대화 지우기",
+          swap: "언어 바꾸기",
+          mic: "음성 입력",
+          readAloud: "읽어 주기",
+          enlarge: "크게 보여 주기",
+          flip: "상대 쪽으로 돌리기",
+          close: "닫기",
+          original: "원문",
+          translation: "번역문",
+          reviewTitle: "다시 번역해도 뜻이 같나요?",
+          reviewHint: "번역문을 다시 당신의 언어로 옮긴 결과입니다. 뜻이 달라졌다면 돌아가서 다르게 표현해 보세요.",
+          backLabel: "다시 번역한 뜻",
+          backLoading: "확인 중…",
+          backFailed: "이번에는 다시 번역해 확인할 수 없습니다. 그대로 보내거나 돌아가서 다르게 표현해 보세요.",
+          send: "맞아요 — 보내기",
+          errMicDenied: "마이크 권한이 거부되었습니다. 직접 입력하거나 브라우저 설정에서 이 페이지의 마이크 사용을 허용하세요.",
+          errSpeechService: "여기서는 이 마이크 버튼을 사용할 수 없습니다. 입력란을 누르고 키보드의 마이크를 사용하거나 직접 입력하세요.",
+          errNoSpeech: "소리가 들리지 않았습니다. 가까이에서 다시 말하거나 직접 입력하세요.",
+          errSpeechNetwork: "음성 인식이 네트워크에 연결되지 않습니다. 연결을 확인하거나 직접 입력하세요.",
+          errNoMic: "사용할 수 있는 마이크가 없습니다. 기기를 확인하거나 직접 입력하세요.",
+          errSpeech: "음성 인식에 문제가 생겼습니다. 다시 시도하거나 직접 입력하세요.",
+          errNoSR: "이 브라우저는 음성 입력을 지원하지 않습니다. 직접 입력하세요(Chrome은 지원합니다).",
+          errEmpty: "먼저 입력하거나 마이크로 말하세요.",
+          errTranslate: "번역에 실패했습니다. 네트워크가 끊겼거나 서비스가 바쁠 수 있습니다. 내용은 그대로 있으니 잠시 후 다시 눌러 주세요.",
+          chips: ["시간을 말하는 거예요", "장소를 말하는 거예요", "가격을 묻는 거예요", "도움을 요청하는 거예요"]
+        },
+        "ja": {
+          placeholder: "言いたいことを入力するか、右のマイクで話してください…",
+          next: "次へ：意味を確認",
+          confirmTitle: "この意味で合っていますか？",
+          confirmHint: "今聞き取った／入力した内容です。違えば直接直すか、マイクで話して補ってください。正確になってから翻訳してください。",
+          clarifyTitle: "意味が伝わりにくいときは、一言補足：",
+          back: "戻って直す",
+          confirm: "正しい — 翻訳して",
+          listening: "聞き取り中…止めるにはもう一度タップ",
+          translating: "翻訳中…",
+          turn: "順番：",
+          speaks: "が話す",
+          autoSpeak: "自動読み上げ",
+          clear: "会話を消す",
+          swap: "言語を入れ替える",
+          mic: "音声入力",
+          readAloud: "読み上げ",
+          enlarge: "大きく見せる",
+          flip: "相手側に向ける",
+          close: "閉じる",
+          original: "原文",
+          translation: "訳文",
+          reviewTitle: "訳し戻しても意味は同じですか？",
+          reviewHint: "訳文をあなたの言語に訳し戻した結果です。意味が変わっていたら、戻って別の言い方にしてください。",
+          backLabel: "訳し戻した意味",
+          backLoading: "確認中…",
+          backFailed: "今回は訳し戻して確認できませんでした。そのまま送るか、戻って別の言い方を試してください。",
+          send: "合っている — 送る",
+          errMicDenied: "マイクの使用が許可されていません。文字で入力するか、ブラウザの設定でこのページのマイクを許可してください。",
+          errSpeechService: "ここではこのマイクボタンを使えません。入力欄をタップしてキーボードのマイクで話すか、文字で入力してください。",
+          errNoSpeech: "音声が聞こえませんでした。近づいてもう一度話すか、文字で入力してください。",
+          errSpeechNetwork: "音声認識がネットワークに接続できません。接続を確認するか、文字で入力してください。",
+          errNoMic: "使えるマイクが見つかりません。機器を確認するか、文字で入力してください。",
+          errSpeech: "音声認識で問題が起きました。もう一度試すか、文字で入力してください。",
+          errNoSR: "このブラウザは音声入力に対応していません。文字で入力してください（Chrome は対応しています）。",
+          errEmpty: "先に文字を入力するか、マイクで話してください。",
+          errTranslate: "翻訳に失敗しました。ネットワークが切れているか、サービスが混み合っている可能性があります。内容は残っているので、少し待ってもう一度押してください。",
+          chips: ["時間のことです", "場所のことです", "値段を聞いています", "助けをお願いしています"]
+        },
+        "id": {
+          placeholder: "Ketik yang ingin Anda katakan, atau tekan mikrofon untuk berbicara…",
+          next: "Lanjut: periksa maksudnya",
+          confirmTitle: "Apakah ini maksud Anda?",
+          confirmHint: "Ini yang terdengar / diketik tadi. Jika salah, ubah teksnya langsung atau tambahkan dengan suara lewat mikrofon. Terjemahkan hanya jika sudah tepat.",
+          clarifyTitle: "Khawatir kurang jelas? Tambahkan keterangan:",
+          back: "Kembali & ubah",
+          confirm: "Benar — terjemahkan",
+          listening: "Mendengarkan… ketuk lagi untuk berhenti",
+          translating: "Menerjemahkan…",
+          turn: "Giliran:",
+          speaks: "bicara",
+          autoSpeak: "Baca otomatis",
+          clear: "Hapus percakapan",
+          swap: "Tukar bahasa",
+          mic: "Input suara",
+          readAloud: "Bacakan",
+          enlarge: "Perbesar",
+          flip: "Putar ke lawan bicara",
+          close: "Tutup",
+          original: "Teks asli",
+          translation: "Terjemahan",
+          reviewTitle: "Apakah maksudnya masih sama?",
+          reviewHint: "Ini hasil terjemahan yang diterjemahkan kembali ke bahasa Anda. Jika maksudnya berubah, kembali dan gunakan kalimat lain.",
+          backLabel: "Diterjemahkan kembali",
+          backLoading: "Memeriksa…",
+          backFailed: "Kali ini tidak bisa diterjemahkan kembali. Anda bisa tetap mengirim, atau kembali dan ubah kalimatnya.",
+          send: "Benar — kirim",
+          errMicDenied: "Izin mikrofon ditolak. Silakan ketik, atau izinkan mikrofon untuk halaman ini di pengaturan browser.",
+          errSpeechService: "Tombol mikrofon ini tidak berfungsi di sini. Ketuk kotak teks dan gunakan mikrofon di keyboard, atau ketik.",
+          errNoSpeech: "Tidak ada suara terdengar. Dekatkan diri dan coba lagi, atau ketik.",
+          errSpeechNetwork: "Pengenalan suara tidak dapat terhubung ke jaringan. Periksa koneksi, atau ketik.",
+          errNoMic: "Mikrofon tidak ditemukan. Periksa perangkat Anda, atau ketik.",
+          errSpeech: "Pengenalan suara bermasalah. Coba lagi, atau ketik.",
+          errNoSR: "Browser ini tidak mendukung input suara. Silakan ketik (Chrome mendukungnya).",
+          errEmpty: "Ketik atau ucapkan sesuatu dulu.",
+          errTranslate: "Terjemahan gagal. Jaringan mungkin terputus atau layanan sedang sibuk. Teks Anda masih ada; coba lagi sebentar lagi.",
+          chips: ["Maksud saya waktunya", "Maksud saya tempatnya", "Saya menanyakan harganya", "Saya meminta bantuan"]
+        },
+        "vi": {
+          placeholder: "Nhập điều bạn muốn nói, hoặc bấm micrô bên phải để nói…",
+          next: "Tiếp theo: kiểm tra ý",
+          confirmTitle: "Có đúng ý bạn không?",
+          confirmHint: "Đây là nội dung vừa nghe / vừa nhập. Nếu sai, sửa trực tiếp hoặc bấm micrô để bổ sung bằng giọng nói. Chỉ dịch khi đã đúng ý.",
+          clarifyTitle: "Sợ chưa rõ ý? Thêm một câu giải thích:",
+          back: "Quay lại sửa",
+          confirm: "Đúng — dịch đi",
+          listening: "Đang nghe… bấm lại để dừng",
+          translating: "Đang dịch…",
+          turn: "Lượt:",
+          speaks: "nói",
+          autoSpeak: "Tự động đọc",
+          clear: "Xóa hội thoại",
+          swap: "Đổi ngôn ngữ",
+          mic: "Nhập bằng giọng nói",
+          readAloud: "Đọc to",
+          enlarge: "Phóng to",
+          flip: "Xoay về phía đối diện",
+          close: "Đóng",
+          original: "Câu gốc",
+          translation: "Bản dịch",
+          reviewTitle: "Ý có còn đúng không?",
+          reviewHint: "Đây là bản dịch được dịch ngược lại sang ngôn ngữ của bạn. Nếu ý đã thay đổi, hãy quay lại và nói cách khác.",
+          backLabel: "Dịch ngược lại",
+          backLoading: "Đang kiểm tra…",
+          backFailed: "Lần này không dịch ngược lại được. Bạn vẫn có thể gửi, hoặc quay lại và diễn đạt khác.",
+          send: "Đúng — gửi đi",
+          errMicDenied: "Quyền dùng micrô bị từ chối. Hãy gõ chữ, hoặc cho phép trang này dùng micrô trong cài đặt trình duyệt.",
+          errSpeechService: "Nút micrô này không dùng được ở đây. Hãy chạm vào ô nhập và dùng micrô trên bàn phím, hoặc gõ chữ.",
+          errNoSpeech: "Không nghe thấy âm thanh. Hãy lại gần và nói lại, hoặc gõ chữ.",
+          errSpeechNetwork: "Nhận dạng giọng nói không kết nối được mạng. Kiểm tra kết nối, hoặc gõ chữ.",
+          errNoMic: "Không tìm thấy micrô. Kiểm tra thiết bị, hoặc gõ chữ.",
+          errSpeech: "Nhận dạng giọng nói gặp sự cố. Hãy thử lại, hoặc gõ chữ.",
+          errNoSR: "Trình duyệt này không hỗ trợ nhập bằng giọng nói. Hãy gõ chữ (Chrome có hỗ trợ).",
+          errEmpty: "Hãy gõ hoặc nói gì đó trước.",
+          errTranslate: "Dịch không thành công. Có thể mất mạng hoặc dịch vụ đang bận. Nội dung của bạn vẫn còn; hãy thử lại sau giây lát.",
+          chips: ["Ý tôi là thời gian", "Ý tôi là địa điểm", "Tôi đang hỏi giá", "Tôi đang nhờ giúp đỡ"]
+        },
+        "th": {
+          placeholder: "พิมพ์สิ่งที่อยากพูด หรือแตะไมโครโฟนด้านขวาแล้วพูด…",
+          next: "ถัดไป: ตรวจสอบความหมาย",
+          confirmTitle: "นี่คือสิ่งที่คุณต้องการพูดใช่ไหม",
+          confirmHint: "นี่คือข้อความที่ได้ยินหรือที่พิมพ์ไว้ ถ้าไม่ถูกต้อง แก้ไขข้อความได้เลย หรือแตะไมโครโฟนเพื่อพูดเพิ่ม เมื่อถูกต้องแล้วจึงแปล",
+          clarifyTitle: "กลัวว่าจะไม่ชัดเจน? เพิ่มคำอธิบาย:",
+          back: "กลับไปแก้ไข",
+          confirm: "ถูกต้อง — แปลเลย",
+          listening: "กำลังฟัง… แตะอีกครั้งเพื่อหยุด",
+          translating: "กำลังแปล…",
+          turn: "ตาของ:",
+          speaks: "พูด",
+          autoSpeak: "อ่านออกเสียงอัตโนมัติ",
+          clear: "ล้างบทสนทนา",
+          swap: "สลับภาษา",
+          mic: "ป้อนด้วยเสียง",
+          readAloud: "อ่านออกเสียง",
+          enlarge: "ขยายให้ดู",
+          flip: "หมุนไปทางอีกฝ่าย",
+          close: "ปิด",
+          original: "ต้นฉบับ",
+          translation: "คำแปล",
+          reviewTitle: "ความหมายยังเหมือนเดิมไหม",
+          reviewHint: "นี่คือคำแปลที่แปลกลับมาเป็นภาษาของคุณ ถ้าความหมายเปลี่ยนไป ให้กลับไปพูดด้วยประโยคอื่น",
+          backLabel: "แปลกลับมา",
+          backLoading: "กำลังตรวจสอบ…",
+          backFailed: "ครั้งนี้แปลกลับไม่ได้ คุณส่งได้เลย หรือกลับไปเปลี่ยนประโยค",
+          send: "ถูกต้อง — ส่งเลย",
+          errMicDenied: "ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน กรุณาพิมพ์แทน หรืออนุญาตให้หน้านี้ใช้ไมโครโฟนในการตั้งค่าเบราว์เซอร์",
+          errSpeechService: "ใช้ปุ่มไมโครโฟนนี้ที่นี่ไม่ได้ ให้แตะช่องข้อความแล้วใช้ไมโครโฟนบนแป้นพิมพ์ หรือพิมพ์แทน",
+          errNoSpeech: "ไม่ได้ยินเสียง ขยับเข้ามาใกล้แล้วลองอีกครั้ง หรือพิมพ์แทน",
+          errSpeechNetwork: "ระบบรู้จำเสียงเชื่อมต่อเครือข่ายไม่ได้ ตรวจสอบการเชื่อมต่อ หรือพิมพ์แทน",
+          errNoMic: "ไม่พบไมโครโฟน ตรวจสอบอุปกรณ์ หรือพิมพ์แทน",
+          errSpeech: "ระบบรู้จำเสียงมีปัญหา ลองอีกครั้ง หรือพิมพ์แทน",
+          errNoSR: "เบราว์เซอร์นี้ไม่รองรับการป้อนด้วยเสียง กรุณาพิมพ์แทน (Chrome รองรับ)",
+          errEmpty: "กรุณาพิมพ์หรือพูดอะไรสักอย่างก่อน",
+          errTranslate: "แปลไม่สำเร็จ เครือข่ายอาจขัดข้องหรือบริการไม่ว่าง ข้อความของคุณยังอยู่ กรุณาลองอีกครั้งในอีกสักครู่",
+          chips: ["ฉันหมายถึงเวลา", "ฉันหมายถึงสถานที่", "ฉันถามราคา", "ฉันขอความช่วยเหลือ"]
+        },
+        "fr": {
+          placeholder: "Écrivez ce que vous voulez dire, ou touchez le micro à droite et parlez…",
+          next: "Suivant : vérifier le sens",
+          confirmTitle: "Est-ce bien ce que vous voulez dire ?",
+          confirmHint: "Voici ce qui a été entendu ou écrit. Si ce n’est pas correct, modifiez le texte ou touchez le micro pour compléter à voix haute. Traduisez seulement quand c’est exact.",
+          clarifyTitle: "Peur que ce ne soit pas clair ? Ajoutez une précision :",
+          back: "Revenir et modifier",
+          confirm: "Correct — traduire",
+          listening: "Écoute en cours… touchez à nouveau pour arrêter",
+          translating: "Traduction…",
+          turn: "À qui :",
+          speaks: "parle",
+          autoSpeak: "Lecture auto",
+          clear: "Effacer",
+          swap: "Inverser les langues",
+          mic: "Saisie vocale",
+          readAloud: "Lire à voix haute",
+          enlarge: "Afficher en grand",
+          flip: "Tourner vers l’autre",
+          close: "Fermer",
+          original: "Original",
+          translation: "Traduction",
+          reviewTitle: "Le sens est-il toujours le même ?",
+          reviewHint: "Voici la traduction retraduite dans votre langue. Si le sens a changé, revenez en arrière et dites-le autrement.",
+          backLabel: "Retraduit",
+          backLoading: "Vérification…",
+          backFailed: "Impossible de retraduire cette fois. Vous pouvez envoyer quand même, ou revenir et reformuler.",
+          send: "Oui — envoyer",
+          errMicDenied: "L’accès au micro a été refusé. Écrivez, ou autorisez le micro pour cette page dans les réglages du navigateur.",
+          errSpeechService: "Ce bouton micro ne fonctionne pas ici. Touchez le champ de texte et utilisez le micro du clavier, ou écrivez.",
+          errNoSpeech: "Aucun son entendu. Rapprochez-vous et réessayez, ou écrivez.",
+          errSpeechNetwork: "La reconnaissance vocale n’arrive pas à joindre le réseau. Vérifiez la connexion, ou écrivez.",
+          errNoMic: "Aucun micro trouvé. Vérifiez votre appareil, ou écrivez.",
+          errSpeech: "La reconnaissance vocale a rencontré un problème. Réessayez, ou écrivez.",
+          errNoSR: "Ce navigateur ne prend pas en charge la saisie vocale. Écrivez (Chrome la prend en charge).",
+          errEmpty: "Écrivez ou dites d’abord quelque chose.",
+          errTranslate: "La traduction a échoué. Le réseau est peut-être coupé ou le service occupé. Votre texte est toujours là ; réessayez dans un instant.",
+          chips: ["Je parle de l’heure", "Je parle du lieu", "Je demande le prix", "Je demande de l’aide"]
+        },
+        "es": {
+          placeholder: "Escriba lo que quiere decir, o toque el micrófono de la derecha y hable…",
+          next: "Siguiente: comprobar el sentido",
+          confirmTitle: "¿Es esto lo que quiere decir?",
+          confirmHint: "Esto es lo que se ha oído o escrito. Si no es correcto, edite el texto o toque el micrófono para añadir algo hablando. Traduzca solo cuando sea exacto.",
+          clarifyTitle: "¿Teme que no quede claro? Añada una aclaración:",
+          back: "Volver y editar",
+          confirm: "Correcto — traducir",
+          listening: "Escuchando… toque otra vez para parar",
+          translating: "Traduciendo…",
+          turn: "Turno:",
+          speaks: "habla",
+          autoSpeak: "Lectura automática",
+          clear: "Borrar",
+          swap: "Intercambiar idiomas",
+          mic: "Entrada de voz",
+          readAloud: "Leer en voz alta",
+          enlarge: "Mostrar en grande",
+          flip: "Girar hacia la otra persona",
+          close: "Cerrar",
+          original: "Original",
+          translation: "Traducción",
+          reviewTitle: "¿Sigue significando lo mismo?",
+          reviewHint: "Esta es la traducción vuelta a traducir a su idioma. Si el sentido ha cambiado, vuelva atrás y dígalo de otra manera.",
+          backLabel: "Traducido de vuelta",
+          backLoading: "Comprobando…",
+          backFailed: "Esta vez no se pudo traducir de vuelta. Puede enviarlo de todos modos, o volver y decirlo de otra forma.",
+          send: "Sí — enviar",
+          errMicDenied: "Se denegó el acceso al micrófono. Escriba, o permita el micrófono para esta página en los ajustes del navegador.",
+          errSpeechService: "Este botón de micrófono no funciona aquí. Toque el cuadro de texto y use el micrófono del teclado, o escriba.",
+          errNoSpeech: "No se oyó nada. Acérquese e inténtelo de nuevo, o escriba.",
+          errSpeechNetwork: "El reconocimiento de voz no puede conectarse a la red. Compruebe la conexión, o escriba.",
+          errNoMic: "No se encontró ningún micrófono. Compruebe su dispositivo, o escriba.",
+          errSpeech: "El reconocimiento de voz tuvo un problema. Inténtelo de nuevo, o escriba.",
+          errNoSR: "Este navegador no admite la entrada de voz. Escriba (Chrome sí la admite).",
+          errEmpty: "Primero escriba o diga algo.",
+          errTranslate: "La traducción ha fallado. Puede que no haya red o que el servicio esté ocupado. Su texto sigue aquí; inténtelo de nuevo en un momento.",
+          chips: ["Me refiero a la hora", "Me refiero al lugar", "Pregunto por el precio", "Pido ayuda"]
+        }
+      };
+
+      /* ================= state ================= */
+      var state = {
+        langA: "zh-TW",
+        langB: "en",
+        speaker: "A",          /* whose turn it is */
+        phase: "compose",      /* compose | confirm | review */
+        autoSpeak: true,
+        pending: null,         /* review 階段等待送出的訊息 */
+        messages: []
+      };
+      /* 只保存語言與朗讀開關，對話內容不落地 */
+      var PREFS_KEY = "duihua-fanyi-prefs";
+      function loadPrefs(){
+        try {
+          var p = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+          if (STR[p.langA]) state.langA = p.langA;
+          if (STR[p.langB]) state.langB = p.langB;
+          if (typeof p.autoSpeak === "boolean") state.autoSpeak = p.autoSpeak;
+        } catch(e){ /* 私密模式或內容損毀時沿用預設值 */ }
+      }
+      function savePrefs(){
+        try {
+          localStorage.setItem(PREFS_KEY, JSON.stringify({ langA: state.langA, langB: state.langB, autoSpeak: state.autoSpeak }));
+        } catch(e){ /* 無法儲存只影響下次開啟的預設值 */ }
+      }
+      loadPrefs();
+      function speakerLang(){ return state.speaker === "A" ? state.langA : state.langB; }
+      function listenerLang(){ return state.speaker === "A" ? state.langB : state.langA; }
+      function S(){ return STR[speakerLang()] || STR["en"]; }
+
+      /* ================= elements ================= */
+      function $(id){ return document.getElementById(id); }
+      var langAEl = $("langA"), langBEl = $("langB");
+      var logEl = $("log"), emptyEl = $("emptyState");
+      var composerEl = $("composer");
+      var composePane = $("composePane"), confirmPane = $("confirmPane"), reviewPane = $("reviewPane");
+      var composeInput = $("composeInput"), confirmInput = $("confirmInput");
+      var composeNotice = $("composeNotice"), confirmNotice = $("confirmNotice");
+
+      LANGS.forEach(function(l){
+        var o1 = document.createElement("option"); o1.value = l.code; o1.textContent = l.name; langAEl.appendChild(o1);
+        var o2 = document.createElement("option"); o2.value = l.code; o2.textContent = l.name; langBEl.appendChild(o2);
+      });
+      langAEl.value = state.langA; langBEl.value = state.langB;
+
+      /* ================= speech recognition ================= */
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+      var REC_STOP_TIMEOUT_MS = 2000;
+      /* 進行中的辨識。stop() 之後瀏覽器仍會非同步送出 final result，
+         所以每次辨識各自成一個 session，已結束的 session 不得再寫入輸入框。 */
+      var recSession = null;
+
+      function joinerFor(code){ return (code === "zh-TW" || code === "ja") ? "" : " "; }
+      function setRecUI(activeBtn){
+        [ $("composeMic"), $("confirmMic") ].forEach(function(b){ b.classList.toggle("rec", b === activeBtn); });
+      }
+      function endSession(session){
+        if (recSession !== session) return;
+        recSession = null;
+        clearTimeout(session.timer);
+        setRecUI(null);
+        if (session.onDone) session.onDone();
+      }
+      /* 丟棄辨識結果：換人、換語言、清除對話時使用 */
+      function cancelRec(){
+        var session = recSession;
+        if (!session) return;
+        recSession = null;
+        clearTimeout(session.timer);
+        setRecUI(null);
+        session.rec.abort();
+      }
+      /* 停止收音，等 final result 寫入後才執行 done，避免漏掉句尾 */
+      function finishRec(done){
+        var session = recSession;
+        if (!session){ done(); return; }
+        var alreadyStopping = !!session.onDone;
+        session.onDone = done;
+        if (alreadyStopping) return;
+        /* 部分瀏覽器可能不觸發 onend，設上限以免畫面卡住 */
+        session.timer = setTimeout(function(){ endSession(session); }, REC_STOP_TIMEOUT_MS);
+        session.rec.stop();
+      }
+      function speechErrorText(code){
+        var s = S();
+        if (code === "not-allowed") return s.errMicDenied;
+        /* iOS 加到主畫面後 webkitSpeechRecognition 仍存在，但啟動一律回這個錯誤
+           （WebKit bug 225298），只能引導使用者改用鍵盤聽寫 */
+        if (code === "service-not-allowed") return s.errSpeechService;
+        if (code === "no-speech") return s.errNoSpeech;
+        if (code === "network") return s.errSpeechNetwork;
+        if (code === "audio-capture") return s.errNoMic;
+        return s.errSpeech;
+      }
+      function startRec(textarea, btn){
+        if (!SR) return;
+        if (recSession){ recSession.rec.stop(); return; }  /* tap again = stop (onend cleans up) */
+        var rec = new SR();
+        var session = { rec: rec, onDone: null, timer: null };
+        var notice = textarea === confirmInput ? confirmNotice : composeNotice;
+        var base = textarea.value.replace(/\s+$/, "");
+        var sep = base ? joinerFor(speakerLang()) : "";
+        rec.lang = langOf(speakerLang()).sr;
+        rec.interimResults = true;
+        rec.continuous = false;
+        rec.onresult = function(ev){
+          if (recSession !== session) return;
+          var txt = "";
+          for (var i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+          textarea.value = base + sep + txt;
+          autoGrow(textarea);
+        };
+        rec.onerror = function(ev){
+          if (recSession !== session || ev.error === "aborted") return;
+          showNotice(notice, speechErrorText(ev.error), ev.error !== "no-speech");
+        };
+        rec.onend = function(){ endSession(session); };
+        hideNotice(notice);
+        recSession = session;
+        setRecUI(btn);
+        try { rec.start(); }
+        catch(e){
+          endSession(session);
+          showNotice(notice, S().errSpeech, true);
+        }
+      }
+      if (!SR){ $("composeMic").disabled = true; $("confirmMic").disabled = true; }
+
+      /* ================= text to speech ================= */
+      function speak(text, code){
+        if (!("speechSynthesis" in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          var u = new SpeechSynthesisUtterance(text);
+          u.lang = langOf(code).sr;
+          var voices = window.speechSynthesis.getVoices();
+          for (var i = 0; i < voices.length; i++){
+            if (voices[i].lang && voices[i].lang.replace("_","-").toLowerCase().indexOf(code.toLowerCase()) === 0){ u.voice = voices[i]; break; }
+          }
+          u.rate = 0.98;
+          window.speechSynthesis.speak(u);
+        } catch(e){}
+      }
+      if ("speechSynthesis" in window){ window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = function(){ window.speechSynthesis.getVoices(); }; }
+
+      /* ================= translation (free endpoints) ================= */
+      var FETCH_TIMEOUT_MS = 8000;
+      var GOOGLE_RETRY_AFTER_MS = 5 * 60 * 1000;
+      var googleRetryAt = 0;
+
+      /* 逾時涵蓋到 body 讀完為止；弱網路常見的是連線成功但內容遲遲不到 */
+      function fetchJson(url, name){
+        var ctrl = new AbortController();
+        var timer = setTimeout(function(){ ctrl.abort(); }, FETCH_TIMEOUT_MS);
+        return fetch(url, { signal: ctrl.signal }).then(function(r){
+          if (!r.ok) throw new Error(name + " " + r.status);
+          return r.json();
+        }).finally(function(){ clearTimeout(timer); });
+      }
+      function translateGoogle(text, sl, tl){
+        var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" +
+          encodeURIComponent(sl) + "&tl=" + encodeURIComponent(tl) + "&dt=t&q=" + encodeURIComponent(text);
+        return fetchJson(url, "google").then(function(data){
+          var out = "";
+          if (data && data[0]) data[0].forEach(function(seg){ if (seg && seg[0]) out += seg[0]; });
+          if (!out) throw new Error("empty");
+          googleRetryAt = 0;
+          return out;
+        }).catch(function(e){
+          googleRetryAt = Date.now() + GOOGLE_RETRY_AFTER_MS;
+          throw e;
+        });
+      }
+      function translateMyMemory(text, sl, tl){
+        var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+          "&langpair=" + encodeURIComponent(sl) + "|" + encodeURIComponent(tl);
+        return fetchJson(url, "mymemory").then(function(data){
+          var t = data && data.responseData && data.responseData.translatedText;
+          var status = data && data.responseStatus;
+          /* MyMemory 會把錯誤訊息放在譯文欄位。只比對句首的全大寫固定句型，
+             否則正常譯文含有 "invalid" 也會被當成失敗。 */
+          if (!t || (status && String(status) !== "200") ||
+              /^(MYMEMORY WARNING|QUERY LENGTH LIMIT|NO QUERY SPECIFIED|INVALID (SOURCE|TARGET) LANGUAGE|'.*' IS AN INVALID )/.test(t)) throw new Error("mymemory bad");
+          return t;
+        });
+      }
+      /* Google 剛失敗過就先用 MyMemory，避免在連不到 Google 的地區每一句都等到逾時 */
+      function translate(text, sl, tl){
+        if (sl === tl) return Promise.resolve(text);
+        var order = Date.now() >= googleRetryAt ? [translateGoogle, translateMyMemory] : [translateMyMemory, translateGoogle];
+        return order[0](text, sl, tl).catch(function(){ return order[1](text, sl, tl); });
+      }
+
+      /* ================= UI helpers ================= */
+      function showNotice(el, msg, isErr){
+        el.textContent = msg;
+        el.classList.toggle("err", !!isErr);
+        el.classList.add("show");
+      }
+      function hideNotice(el){ el.classList.remove("show"); el.textContent = ""; }
+      function autoGrow(ta){
+        ta.style.height = "auto";
+        ta.style.height = Math.min(ta.scrollHeight, 150) + "px";
+      }
+      function esc(s){ return s; } /* we only use textContent for user text */
+
+      /* 介面文字跟著目前說話者的語言；動態產生的訊息按鈕也用同一組屬性 */
+      function applyI18n(root){
+        var s = S();
+        root.querySelectorAll("[data-i18n]").forEach(function(el){ el.textContent = s[el.getAttribute("data-i18n")]; });
+        root.querySelectorAll("[data-i18n-label]").forEach(function(el){
+          var label = s[el.getAttribute("data-i18n-label")];
+          el.setAttribute("aria-label", label); el.title = label;
+        });
+      }
+      function i18nSpan(key){
+        var el = document.createElement("span");
+        el.setAttribute("data-i18n", key);
+        return el;
+      }
+
+      function renderTurn(){
+        applyI18n(document);
+        $("turnA").classList.toggle("active", state.speaker === "A");
+        $("turnB").classList.toggle("active", state.speaker === "B");
+        composerEl.className = "composer " + state.speaker.toLowerCase();
+        var s = S();
+        $("composeWho").textContent = state.speaker + " " + s.speaks;
+        $("composeRoute").textContent = langOf(speakerLang()).name + " → " + langOf(listenerLang()).name;
+        composeInput.placeholder = s.placeholder;
+        $("nextBtnLabel").textContent = s.next;
+        $("nextBtn").className = "btn primary " + state.speaker.toLowerCase();
+        $("confirmBtn").className = "btn primary " + state.speaker.toLowerCase();
+        $("sendBtn").className = "btn primary " + state.speaker.toLowerCase();
+        if (!SR) showNotice(composeNotice, s.errNoSR, false);
+      }
+      function renderPhase(){
+        var confirm = state.phase === "confirm";
+        composePane.classList.toggle("hidden", state.phase !== "compose");
+        reviewPane.classList.toggle("hidden", state.phase !== "review");
+        confirmPane.classList.toggle("hidden", !confirm);
+        if (confirm){
+          var s = S();
+          $("confirmTitle").textContent = s.confirmTitle;
+          $("confirmHint").textContent = s.confirmHint;
+          $("clarifyTitle").textContent = s.clarifyTitle;
+          $("backBtnLabel").textContent = s.back;
+          $("confirmBtnLabel").textContent = s.confirm;
+          var chips = $("clarifyChips"); chips.innerHTML = "";
+          s.chips.forEach(function(phrase){
+            var b = document.createElement("button");
+            b.className = "chip"; b.type = "button"; b.textContent = "+ " + phrase;
+            b.addEventListener("click", function(){
+              var cur = confirmInput.value.replace(/\s+$/, "");
+              var sep = cur ? joinerFor(speakerLang()) : "";
+              /* Chinese / Japanese read better with a comma when appending a note */
+              if (cur && (speakerLang() === "zh-TW")) sep = "，";
+              if (cur && (speakerLang() === "ja")) sep = "、";
+              confirmInput.value = cur + sep + phrase;
+              autoGrow(confirmInput); confirmInput.focus();
+            });
+            chips.appendChild(b);
+          });
+          autoGrow(confirmInput);
+        }
+      }
+      /* 換人、換語言或清除時遞增，讓還在途中的翻譯結果作廢 */
+      var jobId = 0;
+      function setBusy(on){
+        $("confirmBtn").disabled = on; $("backBtn").disabled = on;
+        confirmPane.inert = on;
+        $("confirmBtnLabel").textContent = on ? S().translating : S().confirm;
+      }
+      function cancelWork(){
+        cancelRec();
+        jobId++;
+        state.pending = null;
+        setBusy(false);
+        hideNotice(composeNotice); hideNotice(confirmNotice);
+      }
+      function setSpeaker(who){
+        cancelWork();
+        state.speaker = who;
+        state.phase = "compose";
+        composeInput.value = "";
+        renderTurn(); renderPhase();
+        autoGrow(composeInput);
+        composeInput.focus();
+      }
+      function setLangs(a, b){
+        cancelWork();
+        /* 確認或核對階段的最新文字在 confirmInput，帶回去才不會遺失修改 */
+        if (state.phase !== "compose") composeInput.value = confirmInput.value;
+        state.langA = a; state.langB = b;
+        savePrefs();
+        langAEl.value = a; langBEl.value = b;
+        state.phase = "compose";
+        renderTurn(); renderPhase();
+        autoGrow(composeInput);
+      }
+
+      /* ================= message log ================= */
+      function addMessage(msg){
+        state.messages.push(msg);
+        emptyEl.style.display = "none";
+        var wrap = document.createElement("div");
+        wrap.className = "msg " + msg.speaker.toLowerCase();
+
+        var av = document.createElement("div");
+        av.className = "avatar " + msg.speaker.toLowerCase();
+        av.textContent = msg.speaker;
+        wrap.appendChild(av);
+
+        var bubble = document.createElement("div");
+        bubble.className = "bubble";
+
+        var head = document.createElement("div");
+        head.className = "msghead";
+        var who = document.createElement("span"); who.className = "who"; who.textContent = msg.speaker + " "; who.appendChild(i18nSpan("speaks"));
+        var route = document.createElement("span"); route.textContent = langOf(msg.from).name + " → " + langOf(msg.to).name;
+        var time = document.createElement("span"); time.textContent = msg.time;
+        head.appendChild(who); head.appendChild(route); head.appendChild(time);
+        bubble.appendChild(head);
+
+        var ol = document.createElement("div"); ol.className = "origlab"; ol.appendChild(i18nSpan("original")); ol.appendChild(document.createTextNode(" · " + langOf(msg.from).name));
+        var orig = document.createElement("div"); orig.className = "orig"; orig.textContent = msg.original;
+        bubble.appendChild(ol); bubble.appendChild(orig);
+
+        var tl2 = document.createElement("div"); tl2.className = "translab"; tl2.appendChild(i18nSpan("translation")); tl2.appendChild(document.createTextNode(" · " + langOf(msg.to).name));
+        var trans = document.createElement("div"); trans.className = "trans"; trans.textContent = msg.translated;
+        var transWrap = document.createElement("div"); transWrap.appendChild(tl2); transWrap.appendChild(trans);
+        transWrap.style.marginTop = "9px";
+        bubble.appendChild(transWrap);
+        /* keep the dashed divider look from CSS by moving border to wrap */
+        trans.style.borderTop = "0"; trans.style.marginTop = "0"; trans.style.paddingTop = "0";
+        transWrap.style.borderTop = "1px dashed var(--line)"; transWrap.style.paddingTop = "9px";
+
+        var actions = document.createElement("div"); actions.className = "msgactions";
+        var speakBtn = document.createElement("button"); speakBtn.className = "mini-btn"; speakBtn.type = "button";
+        speakBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
+        speakBtn.appendChild(i18nSpan("readAloud"));
+        speakBtn.addEventListener("click", function(){ speak(msg.translated, msg.to); });
+        var bigBtn = document.createElement("button"); bigBtn.className = "mini-btn"; bigBtn.type = "button";
+        bigBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>';
+        bigBtn.appendChild(i18nSpan("enlarge"));
+        bigBtn.addEventListener("click", function(){ openOverlay(msg); });
+        actions.appendChild(speakBtn); actions.appendChild(bigBtn);
+        bubble.appendChild(actions);
+
+        wrap.appendChild(bubble);
+        applyI18n(wrap);
+        logEl.appendChild(wrap);
+        requestAnimationFrame(function(){ logEl.scrollTop = logEl.scrollHeight; });
+      }
+
+      /* ================= overlay ================= */
+      var overlayMsg = null, overlayFlipped = false;
+      function openOverlay(msg){
+        overlayMsg = msg; overlayFlipped = false;
+        $("overlayInner").classList.remove("flip");
+        $("overlayBig").textContent = msg.translated;
+        $("overlaySmall").textContent = msg.original;
+        $("overlay").classList.add("show");
+      }
+      function closeOverlay(){ $("overlay").classList.remove("show"); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }
+      $("overlayClose").addEventListener("click", closeOverlay);
+      $("overlayFlip").addEventListener("click", function(){
+        overlayFlipped = !overlayFlipped;
+        $("overlayInner").classList.toggle("flip", overlayFlipped);
+      });
+      $("overlaySpeak").addEventListener("click", function(){ if (overlayMsg) speak(overlayMsg.translated, overlayMsg.to); });
+
+      /* ================= events ================= */
+      langAEl.addEventListener("change", function(){ setLangs(langAEl.value, state.langB); });
+      langBEl.addEventListener("change", function(){ setLangs(state.langA, langBEl.value); });
+      $("swapBtn").addEventListener("click", function(){ setLangs(state.langB, state.langA); });
+      $("turnA").addEventListener("click", function(){ if (state.speaker !== "A") setSpeaker("A"); });
+      $("turnB").addEventListener("click", function(){ if (state.speaker !== "B") setSpeaker("B"); });
+
+      function renderAutoSpeak(){
+        $("autoSpeakBtn").classList.toggle("on", state.autoSpeak);
+        $("autoSpeakBtn").setAttribute("aria-pressed", state.autoSpeak ? "true" : "false");
+      }
+      $("autoSpeakBtn").addEventListener("click", function(){
+        state.autoSpeak = !state.autoSpeak;
+        savePrefs();
+        renderAutoSpeak();
+        if (!state.autoSpeak && "speechSynthesis" in window) window.speechSynthesis.cancel();
+      });
+      $("clearBtn").addEventListener("click", function(){
+        state.messages = [];
+        var msgs = logEl.querySelectorAll(".msg");
+        for (var i = 0; i < msgs.length; i++) msgs[i].remove();
+        emptyEl.style.display = "";
+        setSpeaker("A");
+      });
+
+      composeInput.addEventListener("input", function(){ autoGrow(composeInput); });
+      confirmInput.addEventListener("input", function(){ autoGrow(confirmInput); });
+      $("composeMic").addEventListener("click", function(){ startRec(composeInput, this); });
+      $("confirmMic").addEventListener("click", function(){ startRec(confirmInput, this); });
+
+      $("nextBtn").addEventListener("click", function(){
+        finishRec(function(){
+          var text = composeInput.value.trim();
+          if (!text){
+            showNotice(composeNotice, S().errEmpty, false);
+            composeInput.focus();
+            return;
+          }
+          hideNotice(composeNotice); hideNotice(confirmNotice);
+          confirmInput.value = text;
+          state.phase = "confirm";
+          renderPhase();
+          confirmInput.focus();
+        });
+      });
+
+      $("backBtn").addEventListener("click", function(){
+        finishRec(function(){
+          composeInput.value = confirmInput.value;
+          state.phase = "compose";
+          hideNotice(confirmNotice);
+          renderPhase(); autoGrow(composeInput);
+          composeInput.focus();
+        });
+      });
+
+      function sendMessage(msg){
+        var now = new Date();
+        msg.time = ("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2);
+        addMessage(msg);
+        if (state.autoSpeak) speak(msg.translated, msg.to);
+        /* hand the turn to the other person */
+        setSpeaker(msg.speaker === "A" ? "B" : "A");
+      }
+
+      /* 譯文先顯示，回譯在背景進行：回譯失敗或很慢時仍可送出 */
+      function openReview(msg, job){
+        state.pending = msg;
+        state.phase = "review";
+        $("reviewToLang").textContent = langOf(msg.to).name;
+        $("reviewTrans").textContent = msg.translated;
+        $("reviewBack").textContent = S().backLoading;
+        renderPhase();
+        $("sendBtn").focus();
+        translate(msg.translated, msg.to, msg.from).then(function(back){
+          if (job === jobId) $("reviewBack").textContent = back;
+        }, function(){
+          if (job === jobId) $("reviewBack").textContent = S().backFailed;
+        });
+      }
+
+      $("confirmBtn").addEventListener("click", function(){
+        finishRec(function(){
+          var text = confirmInput.value.trim();
+          if (!text){ showNotice(confirmNotice, S().errEmpty, true); return; }
+          var job = ++jobId;
+          var msg = { speaker: state.speaker, from: speakerLang(), to: listenerLang(), original: text };
+          setBusy(true);
+          hideNotice(confirmNotice);
+          translate(text, msg.from, msg.to).then(function(out){
+            if (job !== jobId) return;
+            setBusy(false);
+            msg.translated = out;
+            /* 兩邊同語言時沒有翻譯，不需要核對 */
+            if (msg.from === msg.to) sendMessage(msg); else openReview(msg, job);
+          }, function(){
+            if (job !== jobId) return;
+            setBusy(false);
+            showNotice(confirmNotice, S().errTranslate, true);
+          });
+        });
+      });
+
+      $("reviewEditBtn").addEventListener("click", function(){
+        jobId++;
+        state.pending = null;
+        state.phase = "confirm";
+        renderPhase();
+        confirmInput.focus();
+      });
+      $("sendBtn").addEventListener("click", function(){ if (state.pending) sendMessage(state.pending); });
+
+      /* init */
+      renderTurn(); renderPhase(); renderAutoSpeak();
+      autoGrow(composeInput);
+
+      /* ================= PWA ================= */
+      var installPrompt = null;
+      var isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+      /* navigator.standalone 只有 iOS / iPadOS Safari 提供，用來判斷是否需要手動安裝說明 */
+      if (!isStandalone && "standalone" in navigator && navigator.maxTouchPoints > 0){
+        $("installCard").classList.remove("hidden");
+        $("iosInstallHint").classList.remove("hidden");
+      }
+      window.addEventListener("beforeinstallprompt", function(ev){
+        ev.preventDefault();
+        installPrompt = ev;
+        $("installCard").classList.remove("hidden");
+        $("installBtn").classList.remove("hidden");
+      });
+      $("installBtn").addEventListener("click", function(){
+        if (!installPrompt) return;
+        installPrompt.prompt();
+        /* 同一個事件只能 prompt 一次；拒絕後瀏覽器會自行決定何時再觸發 */
+        installPrompt = null;
+        $("installCard").classList.add("hidden");
+      });
+      window.addEventListener("appinstalled", function(){ $("installCard").classList.add("hidden"); });
+      if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)){
+        navigator.serviceWorker.register("sw.js").catch(function(e){ console.warn("service worker 註冊失敗", e); });
+      }
+    </script>
+  </body>
+</html>
