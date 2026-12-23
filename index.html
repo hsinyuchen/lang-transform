@@ -177,6 +177,7 @@
 
       /* ---------- composer / confirm ---------- */
       .composer{
+        flex:0 1 auto; min-height:0; overflow-y:auto;
         background:var(--surface); border-top:1px solid var(--line);
         padding:12px 12px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 12px));
         box-shadow:0 -6px 24px rgba(20,35,50,.06);
@@ -237,10 +238,21 @@
       }
       .chip:active{ transform:scale(.96); }
 
-      .review{ max-height:32dvh; overflow-y:auto; border:1.5px solid var(--line); border-radius:14px; background:var(--surface-2); padding:11px 13px; }
+      .review{ margin-top:12px; max-height:32dvh; overflow-y:auto; border:1.5px solid var(--line); border-radius:14px; background:var(--surface-2); padding:11px 13px; }
       .review .back{ margin-top:9px; padding-top:9px; border-top:1px dashed var(--line); }
       .review .txt{ font-size:1.08rem; line-height:1.55; overflow-wrap:anywhere; }
       .review .back .txt{ font-weight:700; }
+
+      .langbar, .turnrow{ flex:none; }
+      /* 小螢幕內容較長時會捲動，送出按鈕固定在底部才不會被藏住 */
+      #confirmPane .actionrow{ position:sticky; bottom:0; margin-top:3px; padding:8px 0; background:var(--surface);
+        box-shadow:0 40px 0 var(--surface); /* 蓋住 composer 底部留白處露出的捲動內容 */ }
+      @media (max-height:700px){
+        .confirmhint{ display:none; }
+        /* 提示改為單列橫向捲動，把高度留給譯文 */
+        .chips{ flex-wrap:nowrap; overflow-x:auto; }
+        .chip{ flex:none; }
+      }
 
       /* ---------- fullscreen show overlay ---------- */
       .overlay{
@@ -334,13 +346,12 @@
       <main class="log" id="log">
         <div class="empty" id="emptyState">
           <h2>兩個人，一台翻譯機</h2>
-          <p>A 和 B 各選自己的語言，輪流說話。每一句在翻給對方之前，會先讓說話的人確認原文，翻譯後再把譯文翻回原本的語言核對，意思對了才送出。</p>
+          <p>A 和 B 各選自己的語言，輪流說話。每一句在翻給對方之前，會先把譯文翻回原本的語言，讓說話的人核對，意思對了才送出。</p>
           <ol>
             <li>在上方選好 A 和 B 的語言</li>
             <li>輪到的人打字，或按麥克風直接說</li>
-            <li>檢查「你想說的意思」，可以改字、也可以用說的補充</li>
-            <li>按確認開始翻譯，看看「翻回來的意思」對不對</li>
-            <li>意思對了再送出，對方才會看到</li>
+            <li>按「翻譯」，看看「翻回來的意思」對不對，不對可以直接改原文</li>
+            <li>意思對了就送出，對方才會看到</li>
           </ol>
           <p class="note">語音輸入需要瀏覽器支援（建議用 Chrome），第一次使用會詢問麥克風權限。翻譯使用免費的線上翻譯服務，需要網路連線。</p>
           <div class="installcard hidden" id="installCard">
@@ -384,23 +395,31 @@
           <div class="actionrow">
             <button class="btn primary a" id="nextBtn">
               <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-              <span id="nextBtnLabel">下一步：確認意思</span>
+              <span id="nextBtnLabel">翻譯</span>
             </button>
           </div>
         </div>
 
-        <!-- confirm phase -->
+        <!-- confirm phase：原文、譯文與回譯放在同一畫面，只需確認一次 -->
         <div id="confirmPane" class="hidden">
           <div class="comp-head">
-            <span class="who" id="confirmTitle">這是你想說的意思嗎？</span>
+            <span class="who" id="confirmTitle">翻回來的意思對嗎？</span>
           </div>
           <p class="confirmhint" id="confirmHint"></p>
           <div class="notice" id="confirmNotice"></div>
           <div class="inputrow">
-            <textarea id="confirmInput" rows="3"></textarea>
+            <textarea id="confirmInput" rows="2"></textarea>
             <button class="micbtn" id="confirmMic" data-i18n-label="mic" aria-label="語音輸入">
               <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
             </button>
+          </div>
+          <div class="review hidden" id="review">
+            <div class="translab"><span data-i18n="translation">譯文</span> · <span id="reviewToLang"></span></div>
+            <div class="txt" id="reviewTrans"></div>
+            <div class="back" id="reviewBackBox" aria-live="polite">
+              <div class="translab" data-i18n="backLabel">翻回來的意思</div>
+              <div class="txt" id="reviewBack"></div>
+            </div>
           </div>
           <div class="clarify hidden" id="clarify">
             <div class="ct" id="clarifyTitle"></div>
@@ -413,30 +432,11 @@
             </button>
             <button class="btn primary a" id="confirmBtn">
               <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
-              <span id="confirmBtnLabel">正確，開始翻譯</span>
+              <span id="confirmBtnLabel">意思對，送出</span>
             </button>
           </div>
         </div>
 
-        <!-- review phase：送出前用回譯核對譯文 -->
-        <div id="reviewPane" class="hidden">
-          <div class="comp-head">
-            <span class="who" data-i18n="reviewTitle">翻回來的意思對嗎？</span>
-          </div>
-          <p class="confirmhint" data-i18n="reviewHint"></p>
-          <div class="review">
-            <div class="translab"><span data-i18n="translation">譯文</span> · <span id="reviewToLang"></span></div>
-            <div class="txt" id="reviewTrans"></div>
-            <div class="back" aria-live="polite">
-              <div class="translab" data-i18n="backLabel">翻回來的意思</div>
-              <div class="txt" id="reviewBack"></div>
-            </div>
-          </div>
-          <div class="actionrow">
-            <button class="btn ghost" id="reviewEditBtn"><span data-i18n="back">回去修改</span></button>
-            <button class="btn primary a" id="sendBtn"><span data-i18n="send">意思對，送出</span></button>
-          </div>
-        </div>
       </section>
     </div>
 
@@ -484,12 +484,12 @@
       var STR = {
         "zh-TW": {
           placeholder: "輸入你想說的話，或按右邊的麥克風直接說…",
-          next: "下一步：確認意思",
-          confirmTitle: "這是你想說的意思嗎？",
-          confirmHint: "這是剛剛聽到／輸入的內容。如果不對，可以直接改字，或按麥克風用說的補充，改到完全正確再翻譯給對方。",
+          next: "翻譯",
+          retranslate: "重新翻譯",
+          confirmTitle: "翻回來的意思對嗎？",
+          confirmHint: "原文可以直接修改，改完按「重新翻譯」。翻回來的意思對了再送出。",
           clarifyTitle: "怕意思不清楚？補一句說明：",
           back: "回去修改",
-          confirm: "正確，開始翻譯",
           listening: "聆聽中…再點一下停止",
           translating: "翻譯中…",
           faceMode: "面對面",
@@ -508,8 +508,6 @@
           close: "關閉",
           original: "原文",
           translation: "譯文",
-          reviewTitle: "翻回來的意思對嗎？",
-          reviewHint: "下面是把譯文再翻回你的語言的結果。如果意思跑掉了，請回去換個說法。",
           backLabel: "翻回來的意思",
           backLoading: "核對中…",
           backFailed: "這次無法翻回來核對。你可以直接送出，或回去換個說法再試。",
@@ -526,12 +524,12 @@
         },
         "en": {
           placeholder: "Type what you want to say, or tap the microphone and speak…",
-          next: "Next: check the meaning",
-          confirmTitle: "Is this what you mean?",
-          confirmHint: "This is what was heard / typed. If it is not right, edit the text, or tap the microphone and add more by voice. Translate only when it says exactly what you mean.",
+          next: "Translate",
+          retranslate: "Translate again",
+          confirmTitle: "Does it still mean the same?",
+          confirmHint: "You can edit the original here, then tap “Translate again”. Send it once the translated-back meaning is right.",
           clarifyTitle: "Worried it is not clear? Add a note:",
           back: "Go back & edit",
-          confirm: "Correct — translate it",
           listening: "Listening… tap again to stop",
           translating: "Translating…",
           faceMode: "Face to face",
@@ -550,8 +548,6 @@
           close: "Close",
           original: "Original",
           translation: "Translation",
-          reviewTitle: "Does it still mean the same?",
-          reviewHint: "This is the translation turned back into your language. If the meaning has changed, go back and say it another way.",
           backLabel: "Translated back",
           backLoading: "Checking…",
           backFailed: "Could not translate it back this time. You can send it anyway, or go back and reword it.",
@@ -568,12 +564,12 @@
         },
         "ko": {
           placeholder: "하고 싶은 말을 입력하거나 오른쪽 마이크를 눌러 말하세요…",
-          next: "다음: 뜻 확인하기",
-          confirmTitle: "이 뜻이 맞나요?",
-          confirmHint: "방금 듣거나 입력한 내용입니다. 틀리면 직접 고치거나 마이크를 눌러 말로 보충하세요. 정확해지면 번역하세요.",
+          next: "번역하기",
+          retranslate: "다시 번역",
+          confirmTitle: "다시 번역해도 뜻이 같나요?",
+          confirmHint: "원문은 바로 고칠 수 있어요. 고친 뒤 ‘다시 번역’을 누르세요. 다시 번역한 뜻이 맞으면 보내세요.",
           clarifyTitle: "뜻이 분명하지 않을까 걱정되면 한마디 덧붙이세요:",
           back: "돌아가서 수정",
-          confirm: "맞아요 — 번역해 주세요",
           listening: "듣는 중… 멈추려면 다시 누르세요",
           translating: "번역 중…",
           faceMode: "마주 보기",
@@ -592,8 +588,6 @@
           close: "닫기",
           original: "원문",
           translation: "번역문",
-          reviewTitle: "다시 번역해도 뜻이 같나요?",
-          reviewHint: "번역문을 다시 당신의 언어로 옮긴 결과입니다. 뜻이 달라졌다면 돌아가서 다르게 표현해 보세요.",
           backLabel: "다시 번역한 뜻",
           backLoading: "확인 중…",
           backFailed: "이번에는 다시 번역해 확인할 수 없습니다. 그대로 보내거나 돌아가서 다르게 표현해 보세요.",
@@ -610,12 +604,12 @@
         },
         "ja": {
           placeholder: "言いたいことを入力するか、右のマイクで話してください…",
-          next: "次へ：意味を確認",
-          confirmTitle: "この意味で合っていますか？",
-          confirmHint: "今聞き取った／入力した内容です。違えば直接直すか、マイクで話して補ってください。正確になってから翻訳してください。",
+          next: "翻訳する",
+          retranslate: "もう一度翻訳",
+          confirmTitle: "訳し戻しても意味は同じですか？",
+          confirmHint: "原文はここで直せます。直したら「もう一度翻訳」を押してください。訳し戻した意味が合っていれば送ってください。",
           clarifyTitle: "意味が伝わりにくいときは、一言補足：",
           back: "戻って直す",
-          confirm: "正しい — 翻訳して",
           listening: "聞き取り中…止めるにはもう一度タップ",
           translating: "翻訳中…",
           faceMode: "対面",
@@ -634,8 +628,6 @@
           close: "閉じる",
           original: "原文",
           translation: "訳文",
-          reviewTitle: "訳し戻しても意味は同じですか？",
-          reviewHint: "訳文をあなたの言語に訳し戻した結果です。意味が変わっていたら、戻って別の言い方にしてください。",
           backLabel: "訳し戻した意味",
           backLoading: "確認中…",
           backFailed: "今回は訳し戻して確認できませんでした。そのまま送るか、戻って別の言い方を試してください。",
@@ -652,12 +644,12 @@
         },
         "id": {
           placeholder: "Ketik yang ingin Anda katakan, atau tekan mikrofon untuk berbicara…",
-          next: "Lanjut: periksa maksudnya",
-          confirmTitle: "Apakah ini maksud Anda?",
-          confirmHint: "Ini yang terdengar / diketik tadi. Jika salah, ubah teksnya langsung atau tambahkan dengan suara lewat mikrofon. Terjemahkan hanya jika sudah tepat.",
+          next: "Terjemahkan",
+          retranslate: "Terjemahkan ulang",
+          confirmTitle: "Apakah maksudnya masih sama?",
+          confirmHint: "Teks asli bisa langsung diubah, lalu ketuk “Terjemahkan ulang”. Kirim jika hasil terjemahan baliknya sudah benar.",
           clarifyTitle: "Khawatir kurang jelas? Tambahkan keterangan:",
           back: "Kembali & ubah",
-          confirm: "Benar — terjemahkan",
           listening: "Mendengarkan… ketuk lagi untuk berhenti",
           translating: "Menerjemahkan…",
           faceMode: "Tatap muka",
@@ -676,8 +668,6 @@
           close: "Tutup",
           original: "Teks asli",
           translation: "Terjemahan",
-          reviewTitle: "Apakah maksudnya masih sama?",
-          reviewHint: "Ini hasil terjemahan yang diterjemahkan kembali ke bahasa Anda. Jika maksudnya berubah, kembali dan gunakan kalimat lain.",
           backLabel: "Diterjemahkan kembali",
           backLoading: "Memeriksa…",
           backFailed: "Kali ini tidak bisa diterjemahkan kembali. Anda bisa tetap mengirim, atau kembali dan ubah kalimatnya.",
@@ -694,12 +684,12 @@
         },
         "vi": {
           placeholder: "Nhập điều bạn muốn nói, hoặc bấm micrô bên phải để nói…",
-          next: "Tiếp theo: kiểm tra ý",
-          confirmTitle: "Có đúng ý bạn không?",
-          confirmHint: "Đây là nội dung vừa nghe / vừa nhập. Nếu sai, sửa trực tiếp hoặc bấm micrô để bổ sung bằng giọng nói. Chỉ dịch khi đã đúng ý.",
+          next: "Dịch",
+          retranslate: "Dịch lại",
+          confirmTitle: "Ý có còn đúng không?",
+          confirmHint: "Bạn có thể sửa câu gốc ngay tại đây rồi bấm “Dịch lại”. Khi ý dịch ngược lại đã đúng thì gửi.",
           clarifyTitle: "Sợ chưa rõ ý? Thêm một câu giải thích:",
           back: "Quay lại sửa",
-          confirm: "Đúng — dịch đi",
           listening: "Đang nghe… bấm lại để dừng",
           translating: "Đang dịch…",
           faceMode: "Đối diện",
@@ -718,8 +708,6 @@
           close: "Đóng",
           original: "Câu gốc",
           translation: "Bản dịch",
-          reviewTitle: "Ý có còn đúng không?",
-          reviewHint: "Đây là bản dịch được dịch ngược lại sang ngôn ngữ của bạn. Nếu ý đã thay đổi, hãy quay lại và nói cách khác.",
           backLabel: "Dịch ngược lại",
           backLoading: "Đang kiểm tra…",
           backFailed: "Lần này không dịch ngược lại được. Bạn vẫn có thể gửi, hoặc quay lại và diễn đạt khác.",
@@ -736,12 +724,12 @@
         },
         "th": {
           placeholder: "พิมพ์สิ่งที่อยากพูด หรือแตะไมโครโฟนด้านขวาแล้วพูด…",
-          next: "ถัดไป: ตรวจสอบความหมาย",
-          confirmTitle: "นี่คือสิ่งที่คุณต้องการพูดใช่ไหม",
-          confirmHint: "นี่คือข้อความที่ได้ยินหรือที่พิมพ์ไว้ ถ้าไม่ถูกต้อง แก้ไขข้อความได้เลย หรือแตะไมโครโฟนเพื่อพูดเพิ่ม เมื่อถูกต้องแล้วจึงแปล",
+          next: "แปล",
+          retranslate: "แปลใหม่",
+          confirmTitle: "ความหมายยังเหมือนเดิมไหม",
+          confirmHint: "แก้ไขต้นฉบับได้ที่นี่ แล้วแตะ “แปลใหม่” เมื่อความหมายที่แปลกลับมาถูกต้องแล้วจึงส่ง",
           clarifyTitle: "กลัวว่าจะไม่ชัดเจน? เพิ่มคำอธิบาย:",
           back: "กลับไปแก้ไข",
-          confirm: "ถูกต้อง — แปลเลย",
           listening: "กำลังฟัง… แตะอีกครั้งเพื่อหยุด",
           translating: "กำลังแปล…",
           faceMode: "หันหน้าเข้าหากัน",
@@ -760,8 +748,6 @@
           close: "ปิด",
           original: "ต้นฉบับ",
           translation: "คำแปล",
-          reviewTitle: "ความหมายยังเหมือนเดิมไหม",
-          reviewHint: "นี่คือคำแปลที่แปลกลับมาเป็นภาษาของคุณ ถ้าความหมายเปลี่ยนไป ให้กลับไปพูดด้วยประโยคอื่น",
           backLabel: "แปลกลับมา",
           backLoading: "กำลังตรวจสอบ…",
           backFailed: "ครั้งนี้แปลกลับไม่ได้ คุณส่งได้เลย หรือกลับไปเปลี่ยนประโยค",
@@ -778,12 +764,12 @@
         },
         "fr": {
           placeholder: "Écrivez ce que vous voulez dire, ou touchez le micro à droite et parlez…",
-          next: "Suivant : vérifier le sens",
-          confirmTitle: "Est-ce bien ce que vous voulez dire ?",
-          confirmHint: "Voici ce qui a été entendu ou écrit. Si ce n’est pas correct, modifiez le texte ou touchez le micro pour compléter à voix haute. Traduisez seulement quand c’est exact.",
+          next: "Traduire",
+          retranslate: "Traduire à nouveau",
+          confirmTitle: "Le sens est-il toujours le même ?",
+          confirmHint: "Vous pouvez modifier l’original ici, puis toucher « Traduire à nouveau ». Envoyez quand le sens retraduit est correct.",
           clarifyTitle: "Peur que ce ne soit pas clair ? Ajoutez une précision :",
           back: "Revenir et modifier",
-          confirm: "Correct — traduire",
           listening: "Écoute en cours… touchez à nouveau pour arrêter",
           translating: "Traduction…",
           faceMode: "Face à face",
@@ -802,8 +788,6 @@
           close: "Fermer",
           original: "Original",
           translation: "Traduction",
-          reviewTitle: "Le sens est-il toujours le même ?",
-          reviewHint: "Voici la traduction retraduite dans votre langue. Si le sens a changé, revenez en arrière et dites-le autrement.",
           backLabel: "Retraduit",
           backLoading: "Vérification…",
           backFailed: "Impossible de retraduire cette fois. Vous pouvez envoyer quand même, ou revenir et reformuler.",
@@ -820,12 +804,12 @@
         },
         "es": {
           placeholder: "Escriba lo que quiere decir, o toque el micrófono de la derecha y hable…",
-          next: "Siguiente: comprobar el sentido",
-          confirmTitle: "¿Es esto lo que quiere decir?",
-          confirmHint: "Esto es lo que se ha oído o escrito. Si no es correcto, edite el texto o toque el micrófono para añadir algo hablando. Traduzca solo cuando sea exacto.",
+          next: "Traducir",
+          retranslate: "Traducir de nuevo",
+          confirmTitle: "¿Sigue significando lo mismo?",
+          confirmHint: "Puede editar el original aquí y tocar «Traducir de nuevo». Envíelo cuando el sentido traducido de vuelta sea correcto.",
           clarifyTitle: "¿Teme que no quede claro? Añada una aclaración:",
           back: "Volver y editar",
-          confirm: "Correcto — traducir",
           listening: "Escuchando… toque otra vez para parar",
           translating: "Traduciendo…",
           faceMode: "Cara a cara",
@@ -844,8 +828,6 @@
           close: "Cerrar",
           original: "Original",
           translation: "Traducción",
-          reviewTitle: "¿Sigue significando lo mismo?",
-          reviewHint: "Esta es la traducción vuelta a traducir a su idioma. Si el sentido ha cambiado, vuelva atrás y dígalo de otra manera.",
           backLabel: "Traducido de vuelta",
           backLoading: "Comprobando…",
           backFailed: "Esta vez no se pudo traducir de vuelta. Puede enviarlo de todos modos, o volver y decirlo de otra forma.",
@@ -867,10 +849,11 @@
         langA: "zh-TW",
         langB: "en",
         speaker: "A",          /* whose turn it is */
-        phase: "compose",      /* compose | confirm | review */
+        phase: "compose",      /* compose | confirm */
         autoSpeak: true,
         faceMode: false,       /* 面對面：兩側各看各的，B 側旋轉 180 度 */
-        pending: null,         /* review 階段等待送出的訊息 */
+        pending: null,         /* 已翻譯、等待送出的訊息；原文一改就清空 */
+        translating: false,
         messages: []
       };
       /* 只保存語言、朗讀與面對面開關，對話內容不落地 */
@@ -899,7 +882,7 @@
       var langAEl = $("langA"), langBEl = $("langB");
       var logEl = $("log"), emptyEl = $("emptyState");
       var composerEl = $("composer");
-      var composePane = $("composePane"), confirmPane = $("confirmPane"), reviewPane = $("reviewPane");
+      var composePane = $("composePane"), confirmPane = $("confirmPane");
       var composeInput = $("composeInput"), confirmInput = $("confirmInput");
       var composeNotice = $("composeNotice"), confirmNotice = $("confirmNotice");
 
@@ -975,7 +958,7 @@
           for (var i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
           textarea.value = base + sep + txt;
           autoGrow(textarea);
-          if (textarea === confirmInput) renderHints();
+          if (textarea === confirmInput) onOriginalEdited();
         };
         rec.onerror = function(ev){
           if (recSession !== session || ev.error === "aborted") return;
@@ -1128,24 +1111,28 @@
         $("nextBtnLabel").textContent = s.next;
         $("nextBtn").className = "btn primary " + state.speaker.toLowerCase();
         $("confirmBtn").className = "btn primary " + state.speaker.toLowerCase();
-        $("sendBtn").className = "btn primary " + state.speaker.toLowerCase();
         if (!SR) showNotice(composeNotice, s.errNoSR, false);
         renderFace();
       }
       /* 補充句自成一句。原句已有句尾標點就不再加，避免出現「？，」 */
       function appendHint(phrase){
-        var cur = confirmInput.value.replace(/\s+$/, "");
-        var lang = speakerLang();
-        var sep = "";
-        if (cur){
-          if (/[。！？.!?…]$/.test(cur)) sep = joinerFor(lang);
-          else if (lang === "zh-TW") sep = "，";
-          else if (lang === "ja") sep = "、";
-          else if (lang === "th") sep = " ";   /* 泰文以空格分句，不用句點 */
-          else sep = ". ";
-        }
-        confirmInput.value = cur + sep + phrase;
-        autoGrow(confirmInput); focusInput(confirmInput);
+        /* 先結束收音再附加，否則稍後到的語音結果會蓋掉提示。
+           點提示是明確的修改，直接重翻，省去再按一次 */
+        finishRec(function(){
+          var cur = confirmInput.value.replace(/\s+$/, "");
+          var lang = speakerLang();
+          var sep = "";
+          if (cur){
+            if (/[。！？.!?…]$/.test(cur)) sep = joinerFor(lang);
+            else if (lang === "zh-TW") sep = "，";
+            else if (lang === "ja") sep = "、";
+            else if (lang === "th") sep = " ";   /* 泰文以空格分句，不用句點 */
+            else sep = ". ";
+          }
+          confirmInput.value = cur + sep + phrase;
+          autoGrow(confirmInput);
+          startTranslate();
+        });
       }
       /* 沒有對到情境時整區隱藏，不顯示無關的提示 */
       function renderHints(){
@@ -1162,7 +1149,6 @@
       function renderPhase(){
         var confirm = state.phase === "confirm";
         composePane.classList.toggle("hidden", state.phase !== "compose");
-        reviewPane.classList.toggle("hidden", state.phase !== "review");
         renderFace();
         confirmPane.classList.toggle("hidden", !confirm);
         if (confirm){
@@ -1171,23 +1157,38 @@
           $("confirmHint").textContent = s.confirmHint;
           $("clarifyTitle").textContent = s.clarifyTitle;
           $("backBtnLabel").textContent = s.back;
-          $("confirmBtnLabel").textContent = s.confirm;
+          renderReview();
           renderHints();
           autoGrow(confirmInput);
         }
       }
       /* 換人、換語言或清除時遞增，讓還在途中的翻譯結果作廢 */
       var jobId = 0;
-      function setBusy(on){
-        $("confirmBtn").disabled = on; $("backBtn").disabled = on;
-        confirmPane.inert = on;
-        $("confirmBtnLabel").textContent = on ? S().translating : S().confirm;
+      function renderReview(){
+        var s = S(), msg = state.pending;
+        $("review").classList.toggle("hidden", !msg);
+        $("confirmBtn").disabled = state.translating;
+        $("confirmBtnLabel").textContent = state.translating ? s.translating : msg ? s.send : s.retranslate;
+        if (!msg) return;
+        $("reviewToLang").textContent = langOf(msg.to).name;
+        $("reviewTrans").textContent = msg.translated;
+        /* 兩邊同語言時沒有翻譯，不需要回譯 */
+        $("reviewBackBox").classList.toggle("hidden", msg.from === msg.to);
+        $("reviewBack").textContent = msg.back;
+      }
+      function discardTranslation(){
+        jobId++;
+        state.pending = null;
+        state.translating = false;
+      }
+      /* 譯文已對不上新的原文，必須重翻才能送出 */
+      function onOriginalEdited(){
+        discardTranslation();
+        renderHints(); renderReview();
       }
       function cancelWork(){
         cancelRec();
-        jobId++;
-        state.pending = null;
-        setBusy(false);
+        discardTranslation();
         hideNotice(composeNotice); hideNotice(confirmNotice);
       }
       function setSpeaker(who){
@@ -1317,7 +1318,7 @@
       });
 
       composeInput.addEventListener("input", function(){ autoGrow(composeInput); });
-      confirmInput.addEventListener("input", function(){ autoGrow(confirmInput); renderHints(); });
+      confirmInput.addEventListener("input", function(){ autoGrow(confirmInput); onOriginalEdited(); });
       $("composeMic").addEventListener("click", function(){ startRec(composeInput, this); });
       $("confirmMic").addEventListener("click", function(){ startRec(confirmInput, this); });
 
@@ -1333,12 +1334,13 @@
           confirmInput.value = text;
           state.phase = "confirm";
           renderPhase();
-          focusInput(confirmInput);
+          startTranslate();
         });
       });
 
       $("backBtn").addEventListener("click", function(){
         finishRec(function(){
+          discardTranslation();
           composeInput.value = confirmInput.value;
           state.phase = "compose";
           hideNotice(confirmNotice);
@@ -1357,51 +1359,45 @@
       }
 
       /* 譯文先顯示，回譯在背景進行：回譯失敗或很慢時仍可送出 */
-      function openReview(msg, job){
-        state.pending = msg;
-        state.phase = "review";
-        $("reviewToLang").textContent = langOf(msg.to).name;
-        $("reviewTrans").textContent = msg.translated;
-        $("reviewBack").textContent = S().backLoading;
-        renderPhase();
-        $("sendBtn").focus();
-        translate(msg.translated, msg.to, msg.from).then(function(back){
-          if (job === jobId) $("reviewBack").textContent = back;
+      function startTranslate(){
+        var text = confirmInput.value.trim();
+        discardTranslation();
+        hideNotice(confirmNotice);
+        if (!text){
+          renderHints(); renderReview();
+          showNotice(confirmNotice, S().errEmpty, true);
+          return;
+        }
+        var job = jobId;
+        var msg = { speaker: state.speaker, from: speakerLang(), to: listenerLang(), original: text, back: S().backLoading };
+        state.translating = true;
+        renderReview();
+        translate(text, msg.from, msg.to).then(function(out){
+          if (job !== jobId) return;
+          msg.translated = out;
+          state.translating = false;
+          state.pending = msg;
+          renderReview();
+          if (msg.from === msg.to) return;
+          translate(out, msg.to, msg.from).catch(function(){ return S().backFailed; }).then(function(back){
+            if (job !== jobId) return;
+            msg.back = back;
+            renderReview();
+          });
         }, function(){
-          if (job === jobId) $("reviewBack").textContent = S().backFailed;
+          if (job !== jobId) return;
+          state.translating = false;
+          renderReview();
+          showNotice(confirmNotice, S().errTranslate, true);
         });
       }
 
+      /* 先等語音的最後結果：若原文因此改變，pending 會被清空而改為重翻，不會送出舊譯文 */
       $("confirmBtn").addEventListener("click", function(){
         finishRec(function(){
-          var text = confirmInput.value.trim();
-          if (!text){ showNotice(confirmNotice, S().errEmpty, true); return; }
-          var job = ++jobId;
-          var msg = { speaker: state.speaker, from: speakerLang(), to: listenerLang(), original: text };
-          setBusy(true);
-          hideNotice(confirmNotice);
-          translate(text, msg.from, msg.to).then(function(out){
-            if (job !== jobId) return;
-            setBusy(false);
-            msg.translated = out;
-            /* 兩邊同語言時沒有翻譯，不需要核對 */
-            if (msg.from === msg.to) sendMessage(msg); else openReview(msg, job);
-          }, function(){
-            if (job !== jobId) return;
-            setBusy(false);
-            showNotice(confirmNotice, S().errTranslate, true);
-          });
+          if (state.pending) sendMessage(state.pending); else startTranslate();
         });
       });
-
-      $("reviewEditBtn").addEventListener("click", function(){
-        jobId++;
-        state.pending = null;
-        state.phase = "confirm";
-        renderPhase();
-        focusInput(confirmInput);
-      });
-      $("sendBtn").addEventListener("click", function(){ if (state.pending) sendMessage(state.pending); });
 
       /* init */
       renderTurn(); renderPhase(); renderAutoSpeak();
