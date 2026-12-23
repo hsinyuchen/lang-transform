@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#161c24" media="(prefers-color-scheme: dark)" />
@@ -22,6 +22,9 @@
     <title>雙向對話翻譯機</title>
     <style>
       :root{
+        /* 沒有 viewport-fit=cover 時 env() 固定為 0。--nav-inset 由 fitScreen() 補上瀏覽器沒回報的導覽列高度 */
+        --env-bottom:env(safe-area-inset-bottom, 0px);
+        --safe-bottom:calc(max(var(--env-bottom), var(--nav-inset, 0px)) + 12px);
         --bg:#edf0f3;
         --surface:#ffffff;
         --surface-2:#f4f6f8;
@@ -71,7 +74,7 @@
       button{ cursor:pointer; }
       button:disabled{ opacity:.55; cursor:default; }
 
-      .app{ display:flex; flex-direction:column; height:100dvh; max-width:860px; margin:0 auto; }
+      .app{ display:flex; flex-direction:column; height:var(--app-height, 100dvh); max-width:860px; margin:0 auto; }
 
       /* ---------- language bar ---------- */
       .langbar{
@@ -134,17 +137,24 @@
       /* ---------- conversation log ---------- */
       .log{ flex:1; overflow-y:auto; padding:6px 12px 16px; scroll-behavior:smooth; }
       .empty{
-        margin:26px auto; max-width:520px; background:var(--surface);
+        margin:14px auto; max-width:460px; background:var(--surface);
         border:1px solid var(--line); border-radius:var(--radius);
-        padding:22px 22px 14px; box-shadow:var(--shadow);
+        padding:18px; box-shadow:var(--shadow);
       }
-      .empty h2{ margin:0 0 6px; font-size:1.15rem; }
-      .empty p{ margin:0 0 14px; color:var(--muted); line-height:1.6; font-size:.95rem; }
-      .empty ol{ margin:0; padding-left:1.3em; line-height:1.9; font-size:.98rem; }
-      .empty .note{ margin-top:14px; font-size:.85rem; color:var(--muted); border-top:1px dashed var(--line); padding-top:10px; }
-
-      .installcard{ margin-top:14px; padding-top:12px; border-top:1px dashed var(--line); }
-      .empty .installcard p{ margin:0; }
+      .empty h2{ margin:0 0 14px; font-size:1.15rem; }
+      .empty ol{ margin:0; padding:0; list-style:none; counter-reset:step; display:grid; gap:12px; }
+      .empty li{ counter-increment:step; display:grid; grid-template-columns:28px 1fr; column-gap:12px; align-items:center; line-height:1.45; }
+      .empty li::before{
+        content:counter(step); grid-row:1 / span 2; width:28px; height:28px; border-radius:50%;
+        display:flex; align-items:center; justify-content:center;
+        background:var(--a-tint); color:var(--a-strong); font-weight:800; font-size:.9rem;
+      }
+      .empty li > *{ grid-column:2; }
+      .empty li span{ font-size:.9rem; color:var(--muted); }
+      .empty .note{ margin:14px 0 0; font-size:.82rem; line-height:1.5; color:var(--muted); }
+      .installcard{ margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+      .installcard summary{ min-height:32px; line-height:32px; cursor:pointer; font-weight:700; font-size:.92rem; color:var(--a-strong); }
+      .installcard details ol{ margin-top:8px; }
       .installcard .btn{ width:100%; background:var(--a); color:var(--on-accent); }
 
       .msg{ display:flex; gap:9px; margin:14px 0; max-width:100%; }
@@ -179,7 +189,7 @@
       .composer{
         flex:0 1 auto; min-height:0; overflow-y:auto;
         background:var(--surface); border-top:1px solid var(--line);
-        padding:12px 12px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 12px));
+        padding:12px 12px var(--safe-bottom);
         box-shadow:0 -6px 24px rgba(20,35,50,.06);
       }
       .composer.a{ box-shadow:inset 0 4px 0 var(--a), 0 -6px 24px rgba(20,35,50,.06); }
@@ -246,7 +256,7 @@
       .langbar, .turnrow{ flex:none; }
       /* 小螢幕內容較長時會捲動，送出按鈕固定在底部才不會被藏住 */
       #confirmPane .actionrow{ position:sticky; bottom:0; margin-top:3px; padding:8px 0; background:var(--surface);
-        box-shadow:0 40px 0 var(--surface); /* 蓋住 composer 底部留白處露出的捲動內容 */ }
+        box-shadow:0 80px 0 var(--surface); /* 蓋住 composer 底部留白處露出的捲動內容 */ }
       @media (max-height:700px){
         .confirmhint{ display:none; }
         /* 提示改為單列橫向捲動，把高度留給譯文 */
@@ -258,7 +268,7 @@
       .overlay{
         position:fixed; inset:0; z-index:50; display:none;
         background:#10151c; color:#f2f6fa;
-        padding:max(env(safe-area-inset-top,0px),20px) 22px max(env(safe-area-inset-bottom,0px), var(--bottom-padding,12px));
+        padding:max(env(safe-area-inset-top,0px),20px) 22px var(--safe-bottom);
       }
       .overlay.show{ display:flex; flex-direction:column; }
       .overlay .inner{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:18px; transition:transform .25s ease; }
@@ -287,7 +297,7 @@
       .facetext{ font-size:clamp(1.3rem, 5.6vw, 2rem); font-weight:800; line-height:1.45; overflow-wrap:anywhere; }
       .facetext.own{ font-size:1.02rem; font-weight:500; color:var(--muted); }
       .faceturn{ flex:none; margin:0 12px 12px; }
-      #faceA .faceturn{ margin-bottom:max(env(safe-area-inset-bottom, 0px), 12px); }
+      #faceA .faceturn{ margin-bottom:var(--safe-bottom); }
       /* B 側旋轉後，內容底部對著螢幕頂端的瀏海 */
       #faceB .faceturn{ margin-bottom:max(env(safe-area-inset-top, 0px), 12px); }
       #faceB .composer{ padding-bottom:max(env(safe-area-inset-top, 0px), 12px); }
@@ -298,6 +308,14 @@
       .app.face .langside select{ font-size:.92rem; }
       .app.face .langbar .avatar{ width:26px; height:26px; font-size:.85rem; }
       .app.face .swapbtn{ width:40px; height:40px; }
+
+      /* 鍵盤開啟時高度有限，先收起工具列與面對面的另一側，把空間留給輸入框和按鈕 */
+      @media (max-height:560px){
+        .app:has(textarea:focus) .turnrow,
+        .app.face:has(textarea:focus) .facepane:not(:has(textarea:focus)){ display:none; }
+      }
+      .app.keyboard:has(textarea:focus) .turnrow,
+      .app.keyboard.face:has(textarea:focus) .facepane:not(:has(textarea:focus)){ display:none; }
 
       .hidden{ display:none !important; }
     </style>
@@ -346,17 +364,22 @@
       <main class="log" id="log">
         <div class="empty" id="emptyState">
           <h2>兩個人，一台翻譯機</h2>
-          <p>A 和 B 各選自己的語言，輪流說話。每一句在翻給對方之前，會先把譯文翻回原本的語言，讓說話的人核對，意思對了才送出。</p>
           <ol>
-            <li>在上方選好 A 和 B 的語言</li>
-            <li>輪到的人打字，或按麥克風直接說</li>
-            <li>按「翻譯」，看看「翻回來的意思」對不對，不對可以直接改原文</li>
-            <li>意思對了就送出，對方才會看到</li>
+            <li><b>選語言</b><span>上方選好 A 和 B 的語言</span></li>
+            <li><b>說話或打字</b><span>完成後按「翻譯」</span></li>
+            <li><b>核對後送出</b><span>「翻回來的意思」對了再送</span></li>
           </ol>
-          <p class="note">語音輸入需要瀏覽器支援（建議用 Chrome），第一次使用會詢問麥克風權限。翻譯使用免費的線上翻譯服務，需要網路連線。</p>
+          <p class="note">線上翻譯，需要網路。首次用麥克風請按「允許」。</p>
           <div class="installcard hidden" id="installCard">
             <button class="btn hidden" id="installBtn" type="button">安裝到手機桌面</button>
-            <p class="hidden" id="iosInstallHint">加到 iPhone 桌面：用 Safari 開啟這一頁，按「分享」→「加入主畫面」。如果看到「打開為網頁 App」，請先關掉再按「加入」，麥克風按鈕才能用。</p>
+            <details class="hidden" id="iosInstallHint">
+              <summary>加到 iPhone 桌面</summary>
+              <ol>
+                <li><span>在 Safari 按「分享」→「加入主畫面」</span></li>
+                <li><span>關掉「打開為網頁 App」（有看到的話），麥克風才能用</span></li>
+                <li><span>按「加入」</span></li>
+              </ol>
+            </details>
           </div>
         </div>
       </main>
@@ -944,6 +967,7 @@
       function startRec(textarea, btn){
         if (!SR) return;
         if (recSession){ recSession.rec.stop(); return; }  /* tap again = stop (onend cleans up) */
+        textarea.blur();   /* 用說的就不需要鍵盤 */
         var rec = new SR();
         var session = { rec: rec, onDone: null, timer: null };
         var notice = textarea === confirmInput ? confirmNotice : composeNotice;
@@ -1322,6 +1346,12 @@
       $("composeMic").addEventListener("click", function(){ startRec(composeInput, this); });
       $("confirmMic").addEventListener("click", function(){ startRec(confirmInput, this); });
 
+      /* 按下按鈕時若輸入框先失焦，鍵盤收起會讓版面位移，手指放開時就點不到按鈕。
+         保留焦點到 click 完成，再由各動作自行收起鍵盤。 */
+      composerEl.addEventListener("mousedown", function(ev){
+        if (ev.target.closest("button")) ev.preventDefault();
+      });
+
       $("nextBtn").addEventListener("click", function(){
         finishRec(function(){
           var text = composeInput.value.trim();
@@ -1363,6 +1393,7 @@
         var text = confirmInput.value.trim();
         discardTranslation();
         hideNotice(confirmNotice);
+        confirmInput.blur();   /* 收起鍵盤，讓譯文看得見 */
         if (!text){
           renderHints(); renderReview();
           showNotice(confirmNotice, S().errEmpty, true);
@@ -1402,6 +1433,39 @@
       /* init */
       renderTurn(); renderPhase(); renderAutoSpeak();
       autoGrow(composeInput);
+
+      /* ================= 依實際可見範圍排版 ================= */
+      var KEYBOARD_MIN_PX = 120;     /* 可見高度少於版面這麼多才視為鍵盤，排除網址列伸縮 */
+      var ANDROID_NAV_PX = 48;       /* Android 三鍵導覽列的標準高度（dp） */
+      var STATUS_BAR_MAX_PX = 60;    /* 狀態列高度上限；螢幕扣掉網頁後少於此值，代表下方沒有替導覽列留位置 */
+
+      /* 部分 Android 裝置安裝成 App 後，網頁會畫到導覽列底下，env() 卻回報 0。
+         只在獨立 App 模式推算：一般分頁還有網址列，無法從高度差分辨。
+         手勢導覽的裝置可能多留一些空白，但不會遮住按鈕。 */
+      function missingNavInset(){
+        var standalone = window.matchMedia("(display-mode: standalone)").matches;
+        if (!standalone || !/Android/i.test(navigator.userAgent)) return 0;
+        var reported = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--env-bottom")) || 0;
+        if (reported > 0) return 0;
+        return window.screen.height - window.innerHeight < STATUS_BAR_MAX_PX ? ANDROID_NAV_PX : 0;
+      }
+      /* 鍵盤、網址列、導覽列、旋轉或分割畫面改變可見範圍時重新排版。
+         iOS Safari 不支援 interactive-widget，鍵盤只縮小 visual viewport，也由這裡處理。 */
+      function fitScreen(){
+        var vv = window.visualViewport, app = document.querySelector(".app");
+        document.documentElement.style.setProperty("--nav-inset", missingNavInset() + "px");
+        if (!vv || vv.scale !== 1) return;   /* 使用者放大畫面時維持原排版 */
+        app.classList.toggle("keyboard", document.documentElement.clientHeight - vv.height > KEYBOARD_MIN_PX);
+        app.style.setProperty("--app-height", vv.height + "px");
+        app.style.transform = vv.offsetTop ? "translateY(" + vv.offsetTop + "px)" : "";
+      }
+      if (window.visualViewport){
+        window.visualViewport.addEventListener("resize", fitScreen);
+        window.visualViewport.addEventListener("scroll", fitScreen);
+      }
+      window.addEventListener("resize", fitScreen);
+      document.addEventListener("visibilitychange", fitScreen);   /* 從多工畫面切回時導覽列可能已改變 */
+      fitScreen();
 
       /* ================= PWA ================= */
       var installPrompt = null;
